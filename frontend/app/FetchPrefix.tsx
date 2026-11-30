@@ -205,6 +205,12 @@ const FetchPrefix = () => {
       typeof MutationObserver !== "undefined"
         ? new MutationObserver((mutations) => {
             for (const mutation of mutations) {
+              if (mutation.type === "attributes") {
+                if (mutation.target instanceof Element) {
+                  pendingRoots.add(mutation.target);
+                }
+                continue;
+              }
               mutation.addedNodes.forEach((node) => {
                 if (node instanceof Element) {
                   pendingRoots.add(node);
@@ -217,7 +223,12 @@ const FetchPrefix = () => {
           })
         : null;
     if (observer && document.body) {
-      observer.observe(document.body, { childList: true, subtree: true });
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["href", "src", "srcset", "data-src"],
+      });
     }
 
     const originalOpen = window.open;

@@ -90,7 +90,7 @@ export default function StartPage({
             <div className={styles.primary}>
               {rapidStatus === 'available' && targetRapidUrl ? (
                 <>
-                  <a href={targetRapidUrl} className={`${styles.ssoButton} ${styles.rapidButton}`}>
+                  <a key="rapid-redirect" href={targetRapidUrl} className={`${styles.ssoButton} ${styles.rapidButton}`}>
                     Go to RAPID Server
                     <span aria-hidden="true">→</span>
                   </a>
@@ -138,7 +138,7 @@ export default function StartPage({
             <div className={styles.primary}>
               {ssoEnabled ? (
                 <>
-                  <a href="/api/dashboard/auth/saml/login" className={styles.ssoButton}>
+                  <a key="sso-login" href="/api/dashboard/auth/saml/login" className={styles.ssoButton}>
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                       <path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z" />
                       <path d="m8.5 12 2.5 2.5 4.5-5" />
