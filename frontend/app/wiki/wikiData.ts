@@ -210,7 +210,7 @@ const CONTENT: WikiArticle[] = [
         ['Filtered total', 'Records remaining after the active filters.'],
         ['Facet counts', 'Category counts for the underlying query, without sidebar filters.'],
       ] }, paragraphs: ['These are labeling-record counts, not necessarily unique-drug counts.'] },
-      { heading: 'Refine the set', steps: ['Open representative and unexpected matches. Check product identity, version, and the source passage.', 'Use sidebar filters to narrow the set—for example, use Repacker / Relabeler (Remove relabeler/repacker) to exclude repackaged or relabeled duplicates; use Back to search to change the criteria.', 'If results are missing, check scope, terms, and filters. Before exporting, check which records will be included.'] },
+      { heading: 'Refine the set', steps: ['Open representative and unexpected matches. Check product identity, version, and the source passage.', 'Use sidebar filters to narrow the set—for example, use Customized Filter (Remove relabeler/repacker) to exclude repackaged or relabeled duplicates; use Back to search to change the criteria.', 'If results are missing, check scope, terms, and filters. Before exporting, check which records will be included.'] },
     ],
   },
   {

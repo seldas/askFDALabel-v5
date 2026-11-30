@@ -490,6 +490,50 @@ def _compile_repacker(value, bag, alias='s'):
     return None
 
 
+def _compile_single_ingredient(value, alias='s'):
+    if value.get('singleIngredient'):
+        return (
+            f"(SELECT COUNT(DISTINCT UPPER(TRIM(ai.UNII))) "
+            f"FROM druglabel.SUM_SPL_ACT_INGR_UNII ai "
+            f"WHERE ai.SPL_ID = {alias}.SPL_ID AND TRIM(ai.UNII) IS NOT NULL) = 1"
+        )
+    return None
+
+
+def _compile_single_dosage_form(value, alias='s'):
+    if value.get('singleDosageForm'):
+        return (
+            f"(SELECT COUNT(DISTINCT UPPER(TRIM(d.PRODUCT_DOSAGE_FORM_TERM))) "
+            f"FROM druglabel.SUM_SPL_DOSAGEFORM d "
+            f"WHERE d.SPL_ID = {alias}.SPL_ID AND TRIM(d.PRODUCT_DOSAGE_FORM_TERM) IS NOT NULL) = 1"
+        )
+    return None
+
+
+def _compile_single_route(value, alias='s'):
+    if value.get('singleRoute'):
+        return (
+            f"(SELECT COUNT(DISTINCT UPPER(TRIM(r.ROUTE_SPL_ACCEPTABLE_TERM))) "
+            f"FROM druglabel.SUM_SPL_ROUTE r "
+            f"WHERE r.SPL_ID = {alias}.SPL_ID AND TRIM(r.ROUTE_SPL_ACCEPTABLE_TERM) IS NOT NULL) = 1"
+        )
+    return None
+
+
+def _compile_customized_filter(value, bag, alias='s'):
+    clauses = [
+        c for c in (
+            _compile_single_ingredient(value, alias=alias),
+            _compile_single_dosage_form(value, alias=alias),
+            _compile_single_route(value, alias=alias),
+        )
+        if c
+    ]
+    if not clauses:
+        return None
+    return '(' + ' AND '.join(clauses) + ')'
+
+
 def _meddra_selection(value):
     """
     The PTs, the LLTs and the LLTs to leave out, from either shape of the
@@ -1002,6 +1046,9 @@ def compile_oracle_predicates(query, expand_meddra=None, capabilities=None,
             elif ctype == 'repacker':
                 c = _compile_repacker(cval, bag, alias='s')
                 if c: group_relational.append(c)
+            elif ctype == 'customizedFilter':
+                c = _compile_customized_filter(cval, bag, alias='s')
+                if c: group_relational.append(c)
             else:
                 warnings.append(f'Unsupported criterion "{ctype}" was ignored.')
 
@@ -1065,6 +1112,9 @@ _CATEGORY_COMPILERS = {
     'dosageForms': lambda cval, bag, base_table: _compile_dosage_form(cval, bag, alias='m'),
     'pharmClasses': lambda cval, bag, base_table: _compile_pharm_class(cval, bag, alias='m'),
     'repacker': lambda cval, bag, base_table: _compile_repacker(cval, bag, alias='m'),
+    'singleIngredient': lambda cval, bag, base_table: _compile_single_ingredient(cval, alias='m'),
+    'singleDosageForm': lambda cval, bag, base_table: _compile_single_dosage_form(cval, alias='m'),
+    'singleRoute': lambda cval, bag, base_table: _compile_single_route(cval, alias='m'),
 }
 
 

@@ -337,6 +337,32 @@ def _c_repacker(criterion, bag, warnings):
     return None
 
 
+def _c_customized_filter(criterion, bag, warnings):
+    clauses = []
+    if criterion.get('singleIngredient'):
+        clauses.append(
+            "(SELECT COUNT(DISTINCT upper(btrim(ai.unii))) "
+            "FROM labeling.active_ingredients_map ai "
+            "WHERE ai.spl_id = s.spl_id AND ai.is_active = 1 "
+            "AND ai.unii IS NOT NULL AND btrim(ai.unii) <> '') = 1"
+        )
+    if criterion.get('singleDosageForm'):
+        clauses.append(
+            "(SELECT COUNT(DISTINCT upper(btrim(v))) "
+            "FROM unnest(string_to_array(COALESCE(s.dosage_forms, ''), ';')) v "
+            "WHERE btrim(v) <> '') = 1"
+        )
+    if criterion.get('singleRoute'):
+        clauses.append(
+            "(SELECT COUNT(DISTINCT upper(btrim(v))) "
+            "FROM unnest(string_to_array(COALESCE(s.routes, ''), ';')) v "
+            "WHERE btrim(v) <> '') = 1"
+        )
+    if not clauses:
+        return None
+    return '(' + ' AND '.join(clauses) + ')'
+
+
 def _c_full_text(criterion, bag, warnings):
     if (criterion.get('text') or '').strip():
         warnings.append('Full-text search is disabled for the local database.')
@@ -593,6 +619,8 @@ def _compile_criterion(criterion, bag, warnings, expand_meddra, capabilities):
         return _c_oracle_only(value, warnings, 'Active moiety search', 'terms')
     if ctype == 'repacker':
         return _c_repacker(value, bag, warnings)
+    if ctype == 'customizedFilter':
+        return _c_customized_filter(value, bag, warnings)
 
     raise QueryCompileError(f'Unknown criterion type: {ctype!r}')
 

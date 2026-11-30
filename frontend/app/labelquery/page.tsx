@@ -87,6 +87,14 @@ function summarizeQuery(query: WireQuery | null): string {
         if (c.startDateMax) msParts.push(`Max: ${c.startDateMax}`);
         if (c.values?.length) msParts.push(c.values.join(', '));
         if (msParts.length) parts.push(`Market Status: ${msParts.join(' ')}`);
+      } else if (c.type === 'repacker' && c.mode && c.mode !== 'all') {
+        parts.push('Remove relabeler/repacker');
+      } else if (c.type === 'customizedFilter') {
+        const cfParts: string[] = [];
+        if (c.singleIngredient) cfParts.push('Single ingredient');
+        if (c.singleDosageForm) cfParts.push('Single dosage form');
+        if (c.singleRoute) cfParts.push('Single route');
+        if (cfParts.length) parts.push(`Customized: ${cfParts.join(', ')}`);
       }
     }
   }

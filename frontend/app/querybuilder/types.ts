@@ -23,7 +23,8 @@ export type CriterionType =
   | 'activeMoiety'
   | 'pharmClass'
   | 'identifier'
-  | 'repacker';
+  | 'repacker'
+  | 'customizedFilter';
 
 export type CriterionValue = Record<string, unknown>;
 
@@ -259,6 +260,16 @@ export const CRITERION_DEFS: Record<CriterionType, CriterionDef> = {
     title: 'Repacker / Relabeler',
     shortTitle: 'Repacker / Relabeler',
     defaultValue: () => ({ mode: 'all' }),
+  },
+  customizedFilter: {
+    type: 'customizedFilter',
+    title: 'Customized Filter',
+    shortTitle: 'Customized Filter',
+    defaultValue: () => ({
+      singleIngredient: false,
+      singleDosageForm: false,
+      singleRoute: false,
+    }),
   },
 };
 
@@ -511,6 +522,8 @@ export function isCriterionEmpty(c: Criterion): boolean {
       return !(v.values?.length > 0);
     case 'repacker':
       return !v.mode || v.mode === 'all';
+    case 'customizedFilter':
+      return !v.singleIngredient && !v.singleDosageForm && !v.singleRoute;
     case 'labelingType':
       return !(v.values?.length > 0) && (!v.plr || v.plr === 'all');
     case 'applicationType':
@@ -561,6 +574,7 @@ const FACET_FILTER_FIELDS: Partial<Record<CriterionType, string[]>> = {
   pharmClass: ['terms'],
   deaSchedule: ['values'],
   repacker: ['mode'],
+  customizedFilter: ['singleIngredient', 'singleDosageForm', 'singleRoute'],
 };
 
 /**

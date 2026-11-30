@@ -78,6 +78,18 @@ FACET_SCALARS = [
     ('repacker', 'exclude', 'exclude', 'Remove relabeler/repacker',
      "(market_categories NOT ILIKE '%%repack%%' AND market_categories NOT ILIKE '%%relabel%%')",
      "NOT EXISTS (SELECT 1 FROM druglabel.DGV_SPL_PROD rp WHERE rp.SPL_ID = m.SPL_ID AND TRIM(rp.EQUIV_TO_NDC_CODE) IS NOT NULL)"),
+
+    ('singleIngredient', 'only', 'only', 'Single ingredient',
+     "(SELECT COUNT(DISTINCT upper(btrim(ai.unii))) FROM labeling.active_ingredients_map ai WHERE ai.spl_id = matched.spl_id AND ai.is_active = 1 AND ai.unii IS NOT NULL AND btrim(ai.unii) <> '') = 1",
+     "(SELECT COUNT(DISTINCT UPPER(TRIM(ai.UNII))) FROM druglabel.SUM_SPL_ACT_INGR_UNII ai WHERE ai.SPL_ID = m.SPL_ID AND TRIM(ai.UNII) IS NOT NULL) = 1"),
+
+    ('singleDosageForm', 'only', 'only', 'Single dosage form',
+     "(SELECT COUNT(DISTINCT upper(btrim(v))) FROM unnest(string_to_array(COALESCE(dosage_forms, ''), ';')) v WHERE btrim(v) <> '') = 1",
+     "(SELECT COUNT(DISTINCT UPPER(TRIM(d.PRODUCT_DOSAGE_FORM_TERM))) FROM druglabel.SUM_SPL_DOSAGEFORM d WHERE d.SPL_ID = m.SPL_ID AND TRIM(d.PRODUCT_DOSAGE_FORM_TERM) IS NOT NULL) = 1"),
+
+    ('singleRoute', 'only', 'only', 'Single route',
+     "(SELECT COUNT(DISTINCT upper(btrim(v))) FROM unnest(string_to_array(COALESCE(routes, ''), ';')) v WHERE btrim(v) <> '') = 1",
+     "(SELECT COUNT(DISTINCT UPPER(TRIM(r.ROUTE_SPL_ACCEPTABLE_TERM))) FROM druglabel.SUM_SPL_ROUTE r WHERE r.SPL_ID = m.SPL_ID AND TRIM(r.ROUTE_SPL_ACCEPTABLE_TERM) IS NOT NULL) = 1"),
 ]
 
 # Categories whose values are data rather than a fixed list. Ordered by count
@@ -113,6 +125,9 @@ CATEGORY_CRITERION = {
     'pharmClasses': ('pharmClass', ('terms',)),
     'deaSchedule': ('deaSchedule', ('values',)),
     'repacker': ('repacker', ('mode',)),
+    'singleIngredient': ('customizedFilter', ('singleIngredient',)),
+    'singleDosageForm': ('customizedFilter', ('singleDosageForm',)),
+    'singleRoute': ('customizedFilter', ('singleRoute',)),
 }
 
 # Every key of CATEGORY_CRITERION has to be listed in the frontend's

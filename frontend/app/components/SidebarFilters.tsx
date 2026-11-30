@@ -77,12 +77,12 @@ export default function SidebarFilters({
     labelingFormat: true,
     applicationType: true,
     rldFilter: true,
-    repacker: true,
     marketStatus: false,
     route: true,
     dosageForm: false,
     pharmClass: true,
     deaSchedule: false,
+    customizedFilter: true,
   });
 
   // Modal sub-window state for "Other..." categories
@@ -204,6 +204,12 @@ export default function SidebarFilters({
 
   const repackerCrit = getCriterion('repacker');
   const repackerMode: string = typeof repackerCrit?.value?.mode === 'string' ? repackerCrit.value.mode : 'all';
+  const isExcludeRepacker = repackerMode !== 'all';
+
+  const customCrit = getCriterion('customizedFilter');
+  const isSingleIngredient = Boolean(customCrit?.value?.singleIngredient);
+  const isSingleDosageForm = Boolean(customCrit?.value?.singleDosageForm);
+  const isSingleRoute = Boolean(customCrit?.value?.singleRoute);
 
   // Filter 0-count items PubMed style
   const hasFacets = Boolean(facets && Object.keys(facets).length > 0);
@@ -335,6 +341,59 @@ export default function SidebarFilters({
     })),
     deaValues,
   );
+
+  // 8. Customized Filter (multi-select checkboxes)
+  const customizedFilterOptions = [
+    {
+      id: 'excludeRepacker',
+      label: 'Remove relabeler/repacker',
+      checked: isExcludeRepacker,
+      count: getFacetCount('repacker', 'exclude'),
+      showCount: hasFacets && isCounted('repacker'),
+      onToggle: (checked: boolean) =>
+        updateCriterion('repacker', (prev) => ({
+          ...prev,
+          mode: checked ? 'exclude' : 'all',
+        })),
+    },
+    {
+      id: 'singleIngredient',
+      label: 'Single ingredient',
+      checked: isSingleIngredient,
+      count: getFacetCount('singleIngredient', 'only'),
+      showCount: hasFacets && isCounted('singleIngredient'),
+      onToggle: (checked: boolean) =>
+        updateCriterion('customizedFilter', (prev) => ({
+          ...prev,
+          singleIngredient: checked,
+        })),
+    },
+    {
+      id: 'singleDosageForm',
+      label: 'Single dosage form',
+      checked: isSingleDosageForm,
+      count: getFacetCount('singleDosageForm', 'only'),
+      showCount: hasFacets && isCounted('singleDosageForm'),
+      onToggle: (checked: boolean) =>
+        updateCriterion('customizedFilter', (prev) => ({
+          ...prev,
+          singleDosageForm: checked,
+        })),
+    },
+    {
+      id: 'singleRoute',
+      label: 'Single route',
+      checked: isSingleRoute,
+      count: getFacetCount('singleRoute', 'only'),
+      showCount: hasFacets && isCounted('singleRoute'),
+      onToggle: (checked: boolean) =>
+        updateCriterion('customizedFilter', (prev) => ({
+          ...prev,
+          singleRoute: checked,
+        })),
+    },
+  ];
+  const customizedFilterCount = customizedFilterOptions.filter((opt) => opt.checked).length;
 
   const totalFilled = countFilled(query);
 
@@ -639,57 +698,6 @@ export default function SidebarFilters({
           </div>
         )}
 
-        {/* 3c. Repacker / Relabeler Filter */}
-        <div className={`fdl-filter-group ${openSections.repacker ? 'is-open' : ''}`}>
-          <button
-            type="button"
-            className="fdl-filter-group__header"
-            onClick={() => toggleAccordion('repacker')}
-          >
-            <span className="fdl-filter-group__name">Repacker / Relabeler</span>
-            <span className="fdl-filter-group__right">
-              {repackerMode !== 'all' && (
-                <span className="fdl-filter-group__count">1</span>
-              )}
-              <span className="fdl-filter-group__arrow">
-                {openSections.repacker ? '▾' : '▸'}
-              </span>
-            </span>
-          </button>
-
-          {openSections.repacker && (
-            <div className="fdl-filter-group__body">
-              <div className="fdl-radio-group" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {[
-                  { id: 'all', label: 'All', count: totalResults },
-                  {
-                    id: 'exclude',
-                    label: 'Remove relabeler/repacker',
-                    count: getFacetCount('repacker', 'exclude'),
-                  },
-                ].map((opt) => (
-                  <label key={opt.id} className="fdl-radio-label">
-                    <input
-                      type="radio"
-                      name="repackerOption"
-                      checked={repackerMode === opt.id}
-                      onChange={() =>
-                        updateCriterion('repacker', (prev) => ({ ...prev, mode: opt.id }))
-                      }
-                    />
-                    <span>{opt.label}</span>
-                    {hasFacets && isCounted('repacker') && opt.count !== undefined && (
-                      <span className={`fdl-facet-count${opt.count === 0 ? ' fdl-facet-count--zero' : ''}`}>
-                        ({opt.count.toLocaleString()})
-                      </span>
-                    )}
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
         {/* 4. Market Status */}
         {(statusPicks.length > 0 || msMin || msMax) && (
           <div className={`fdl-filter-group ${openSections.marketStatus ? 'is-open' : ''}`}>
@@ -848,6 +856,47 @@ export default function SidebarFilters({
             )}
           </div>
         )}
+
+        {/* 9. Customized Filter */}
+        <div className={`fdl-filter-group ${openSections.customizedFilter ? 'is-open' : ''}`}>
+          <button
+            type="button"
+            className="fdl-filter-group__header"
+            onClick={() => toggleAccordion('customizedFilter')}
+          >
+            <span className="fdl-filter-group__name">Customized Filter</span>
+            <span className="fdl-filter-group__right">
+              {customizedFilterCount > 0 && (
+                <span className="fdl-filter-group__count">{customizedFilterCount}</span>
+              )}
+              <span className="fdl-filter-group__arrow">
+                {openSections.customizedFilter ? '▲' : '▼'}
+              </span>
+            </span>
+          </button>
+
+          {openSections.customizedFilter && (
+            <div className="fdl-filter-group__body">
+              <div className="fdl-filter-checkboxes">
+                {customizedFilterOptions.map((opt) => (
+                  <label key={opt.id} className="fdl-checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={opt.checked}
+                      onChange={(e) => opt.onToggle(e.target.checked)}
+                    />
+                    <span>{opt.label}</span>
+                    {opt.showCount && (
+                      <span className={`fdl-facet-count${opt.count === 0 ? ' fdl-facet-count--zero' : ''}`}>
+                        ({opt.count.toLocaleString()})
+                      </span>
+                    )}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Prominent Apply Filters Button at Bottom */}
