@@ -79,6 +79,7 @@ export interface QueryFacets {
   singleIngredient?: FacetItem[];
   singleDosageForm?: FacetItem[];
   singleRoute?: FacetItem[];
+  singleStrength?: FacetItem[];
 }
 
 export interface ResultSet {

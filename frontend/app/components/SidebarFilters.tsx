@@ -210,6 +210,7 @@ export default function SidebarFilters({
   const isSingleIngredient = Boolean(customCrit?.value?.singleIngredient);
   const isSingleDosageForm = Boolean(customCrit?.value?.singleDosageForm);
   const isSingleRoute = Boolean(customCrit?.value?.singleRoute);
+  const isSingleStrength = Boolean(customCrit?.value?.singleStrength);
 
   // Filter 0-count items PubMed style
   const hasFacets = Boolean(facets && Object.keys(facets).length > 0);
@@ -343,7 +344,19 @@ export default function SidebarFilters({
   );
 
   // 8. Customized Filter (multi-select checkboxes)
-  const customizedFilterOptions = [
+  const singleStrengthDisabledReason =
+    targetDb === 'local'
+      ? 'Single strength filtering is available on Oracle targets only.'
+      : null;
+  const customizedFilterOptions: Array<{
+    id: string;
+    label: string;
+    checked: boolean;
+    count: number;
+    showCount: boolean;
+    disabledReason?: string | null;
+    onToggle: (checked: boolean) => void;
+  }> = [
     {
       id: 'excludeRepacker',
       label: 'Remove relabeler/repacker',
@@ -390,6 +403,19 @@ export default function SidebarFilters({
         updateCriterion('customizedFilter', (prev) => ({
           ...prev,
           singleRoute: checked,
+        })),
+    },
+    {
+      id: 'singleStrength',
+      label: 'Single strength',
+      checked: isSingleStrength,
+      count: getFacetCount('singleStrength', 'only'),
+      showCount: hasFacets && isCounted('singleStrength'),
+      disabledReason: singleStrengthDisabledReason,
+      onToggle: (checked: boolean) =>
+        updateCriterion('customizedFilter', (prev) => ({
+          ...prev,
+          singleStrength: checked,
         })),
     },
   ];
@@ -879,10 +905,15 @@ export default function SidebarFilters({
             <div className="fdl-filter-group__body">
               <div className="fdl-filter-checkboxes">
                 {customizedFilterOptions.map((opt) => (
-                  <label key={opt.id} className="fdl-checkbox-label">
+                  <label
+                    key={opt.id}
+                    className={`fdl-checkbox-label ${opt.disabledReason ? 'is-disabled' : ''}`}
+                    title={opt.disabledReason || opt.label}
+                  >
                     <input
                       type="checkbox"
                       checked={opt.checked}
+                      disabled={Boolean(opt.disabledReason)}
                       onChange={(e) => opt.onToggle(e.target.checked)}
                     />
                     <span>{opt.label}</span>

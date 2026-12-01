@@ -49,6 +49,53 @@ import copy
 # Multi-value columns are ';'-delimited in both backends.
 _MAX_SPLIT_PARTS = 20
 
+
+def _oracle_norm_num_sql(col, default_val):
+    """Normalizes an Oracle NUMBER or VARCHAR2 numeric string (e.g. '10.0' -> '10')."""
+    s = f"TRIM(TO_CHAR({col}))"
+    return (
+        f"NVL(CASE WHEN INSTR({s}, '.') > 0 "
+        f"THEN RTRIM(RTRIM({s}, '0'), '.') "
+        f"ELSE {s} END, '{default_val}')"
+    )
+
+
+def oracle_single_strength_sql(alias='m'):
+    """
+    Matches labels that represent a single strength presentation:
+      * Excludes co-packaged kits (PRODUCT_DOSAGE_FORM_TERM = 'KIT').
+      * Requires at least one active ingredient row with a strength value.
+      * Requires all active products (PRODUCT_ID) of the label to share the exact
+        same set of (UNII, numerator value/unit, denominator value/unit) tuples,
+        so fixed-dose combinations with one strength pass, while multi-strength
+        labels and same-concentration/different-volume presentations are excluded.
+    Uses strictly 1-level correlated EXISTS/NOT EXISTS (no LISTAGG, no ORA-00904).
+    """
+    n1 = _oracle_norm_num_sql('pi1.QTY_NUMER_VAL', '0')
+    n3 = _oracle_norm_num_sql('pi3.QTY_NUMER_VAL', '0')
+    d1 = _oracle_norm_num_sql('pi1.QTY_DENOM_VAL', '1')
+    d3 = _oracle_norm_num_sql('pi3.QTY_DENOM_VAL', '1')
+    return (
+        f"(NOT EXISTS (SELECT 1 FROM druglabel.SUM_SPL_DOSAGEFORM dk "
+        f"WHERE dk.SPL_ID = {alias}.SPL_ID AND UPPER(TRIM(dk.PRODUCT_DOSAGE_FORM_TERM)) = 'KIT') "
+        f"AND EXISTS (SELECT 1 FROM druglabel.PROD_INGR pi0 "
+        f"WHERE pi0.SPL_ID = {alias}.SPL_ID AND pi0.IS_ACTIVE = 1 AND pi0.QTY_NUMER_VAL IS NOT NULL) "
+        f"AND NOT EXISTS ("
+        f"SELECT 1 FROM druglabel.PROD_INGR pi1 "
+        f"JOIN druglabel.PROD_INGR pi2 ON pi2.SPL_ID = pi1.SPL_ID "
+        f"AND pi2.PRODUCT_ID <> pi1.PRODUCT_ID AND pi2.IS_ACTIVE = 1 AND pi2.QTY_NUMER_VAL IS NOT NULL "
+        f"WHERE pi1.SPL_ID = {alias}.SPL_ID AND pi1.IS_ACTIVE = 1 AND pi1.QTY_NUMER_VAL IS NOT NULL "
+        f"AND NOT EXISTS ("
+        f"SELECT 1 FROM druglabel.PROD_INGR pi3 "
+        f"WHERE pi3.SPL_ID = pi1.SPL_ID AND pi3.PRODUCT_ID = pi2.PRODUCT_ID AND pi3.IS_ACTIVE = 1 "
+        f"AND NVL(UPPER(TRIM(pi3.UNII)), '-') = NVL(UPPER(TRIM(pi1.UNII)), '-') "
+        f"AND {n3} = {n1} "
+        f"AND NVL(UPPER(TRIM(pi3.QTY_NUMER_UNIT)), '-') = NVL(UPPER(TRIM(pi1.QTY_NUMER_UNIT)), '-') "
+        f"AND {d3} = {d1} "
+        f"AND NVL(UPPER(TRIM(pi3.QTY_DENOM_UNIT)), '-') = NVL(UPPER(TRIM(pi1.QTY_DENOM_UNIT)), '-')"
+        f")))"
+    )
+
 # (category, token, value, label, postgres_predicate, oracle_predicate)
 #
 # `value` is what the sidebar matches its quick-pick against, so it has to stay
@@ -90,6 +137,10 @@ FACET_SCALARS = [
     ('singleRoute', 'only', 'only', 'Single route',
      "(SELECT COUNT(DISTINCT upper(btrim(v))) FROM unnest(string_to_array(COALESCE(routes, ''), ';')) v WHERE btrim(v) <> '') = 1",
      "(SELECT COUNT(DISTINCT UPPER(TRIM(r.ROUTE_SPL_ACCEPTABLE_TERM))) FROM druglabel.SUM_SPL_ROUTE r WHERE r.SPL_ID = m.SPL_ID AND TRIM(r.ROUTE_SPL_ACCEPTABLE_TERM) IS NOT NULL) = 1"),
+
+    ('singleStrength', 'only', 'only', 'Single strength',
+     None,
+     oracle_single_strength_sql(alias='m')),
 ]
 
 # Categories whose values are data rather than a fixed list. Ordered by count
@@ -128,6 +179,7 @@ CATEGORY_CRITERION = {
     'singleIngredient': ('customizedFilter', ('singleIngredient',)),
     'singleDosageForm': ('customizedFilter', ('singleDosageForm',)),
     'singleRoute': ('customizedFilter', ('singleRoute',)),
+    'singleStrength': ('customizedFilter', ('singleStrength',)),
 }
 
 # Every key of CATEGORY_CRITERION has to be listed in the frontend's
@@ -234,6 +286,7 @@ def postgres_facet_sql(relational_where):
     branches = [
         f"SELECT '{cat}' AS cat, '{token}' AS token, count(*) AS n FROM matched WHERE {pg_pred}"
         for cat, token, _value, _label, pg_pred, _ora_pred in FACET_SCALARS
+        if pg_pred is not None
     ]
 
     for cat, column, upper in (
@@ -382,7 +435,7 @@ def oracle_facet_sql_combined(text_cte_sql, backbone_where_sql, base_table, acti
 # Assembly
 # ---------------------------------------------------------------------------
 
-def rows_to_facets(rows, grouped_categories=_GROUPED_CATEGORIES):
+def rows_to_facets(rows, grouped_categories=_GROUPED_CATEGORIES, include_oracle_scalars=False):
     """
     Long-format (cat, token, n) rows -> the payload the sidebar reads.
 
@@ -415,7 +468,9 @@ def rows_to_facets(rows, grouped_categories=_GROUPED_CATEGORIES):
             counts[(cat, token)] = n
 
     facets = {}
-    for cat, token, value, label, _pg, _ora in FACET_SCALARS:
+    for cat, token, value, label, pg_pred, _ora in FACET_SCALARS:
+        if pg_pred is None and not include_oracle_scalars:
+            continue
         facets.setdefault(cat, []).append({
             'value': value,
             'label': label,
@@ -451,6 +506,10 @@ def rows_to_scoped_facets(rows):
         by_scope.setdefault(scope, []).append((cat, token, n))
 
     return {
-        scope: rows_to_facets(scoped_rows, grouped_categories=_ORACLE_GROUPED_CATEGORIES)
+        scope: rows_to_facets(
+            scoped_rows,
+            grouped_categories=_ORACLE_GROUPED_CATEGORIES,
+            include_oracle_scalars=True,
+        )
         for scope, scoped_rows in by_scope.items()
     }

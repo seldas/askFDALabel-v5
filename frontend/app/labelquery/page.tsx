@@ -94,6 +94,7 @@ function summarizeQuery(query: WireQuery | null): string {
         if (c.singleIngredient) cfParts.push('Single ingredient');
         if (c.singleDosageForm) cfParts.push('Single dosage form');
         if (c.singleRoute) cfParts.push('Single route');
+        if (c.singleStrength) cfParts.push('Single strength');
         if (cfParts.length) parts.push(`Customized: ${cfParts.join(', ')}`);
       }
     }

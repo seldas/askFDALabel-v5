@@ -358,6 +358,10 @@ def _c_customized_filter(criterion, bag, warnings):
             "FROM unnest(string_to_array(COALESCE(s.routes, ''), ';')) v "
             "WHERE btrim(v) <> '') = 1"
         )
+    if criterion.get('singleStrength'):
+        warnings.append(
+            'Single strength filter is available on Oracle targets and was ignored for local queries.'
+        )
     if not clauses:
         return None
     return '(' + ' AND '.join(clauses) + ')'

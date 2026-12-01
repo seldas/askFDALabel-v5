@@ -269,6 +269,7 @@ export const CRITERION_DEFS: Record<CriterionType, CriterionDef> = {
       singleIngredient: false,
       singleDosageForm: false,
       singleRoute: false,
+      singleStrength: false,
     }),
   },
 };
@@ -523,7 +524,7 @@ export function isCriterionEmpty(c: Criterion): boolean {
     case 'repacker':
       return !v.mode || v.mode === 'all';
     case 'customizedFilter':
-      return !v.singleIngredient && !v.singleDosageForm && !v.singleRoute;
+      return !v.singleIngredient && !v.singleDosageForm && !v.singleRoute && !v.singleStrength;
     case 'labelingType':
       return !(v.values?.length > 0) && (!v.plr || v.plr === 'all');
     case 'applicationType':
@@ -574,7 +575,7 @@ const FACET_FILTER_FIELDS: Partial<Record<CriterionType, string[]>> = {
   pharmClass: ['terms'],
   deaSchedule: ['values'],
   repacker: ['mode'],
-  customizedFilter: ['singleIngredient', 'singleDosageForm', 'singleRoute'],
+  customizedFilter: ['singleIngredient', 'singleDosageForm', 'singleRoute', 'singleStrength'],
 };
 
 /**

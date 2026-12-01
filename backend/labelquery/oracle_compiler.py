@@ -27,7 +27,7 @@ only speaks for the Oracle path.
 import re
 from dashboard.services.name_matching import name_match_sql, separator_variants
 from .compiler import TITLE_TO_LOINCS, COMMON_FULLTEXT_WORDS, is_common_fulltext_query
-from .facets import CATEGORY_CRITERION
+from .facets import CATEGORY_CRITERION, oracle_single_strength_sql
 
 _PRODUCT_NAME_COLUMNS = {
     'trade': ['p.NAME'],
@@ -520,12 +520,19 @@ def _compile_single_route(value, alias='s'):
     return None
 
 
+def _compile_single_strength(value, alias='s'):
+    if value.get('singleStrength'):
+        return oracle_single_strength_sql(alias=alias)
+    return None
+
+
 def _compile_customized_filter(value, bag, alias='s'):
     clauses = [
         c for c in (
             _compile_single_ingredient(value, alias=alias),
             _compile_single_dosage_form(value, alias=alias),
             _compile_single_route(value, alias=alias),
+            _compile_single_strength(value, alias=alias),
         )
         if c
     ]
@@ -1115,6 +1122,7 @@ _CATEGORY_COMPILERS = {
     'singleIngredient': lambda cval, bag, base_table: _compile_single_ingredient(cval, alias='m'),
     'singleDosageForm': lambda cval, bag, base_table: _compile_single_dosage_form(cval, alias='m'),
     'singleRoute': lambda cval, bag, base_table: _compile_single_route(cval, alias='m'),
+    'singleStrength': lambda cval, bag, base_table: _compile_single_strength(cval, alias='m'),
 }
 
 
