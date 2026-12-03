@@ -6,6 +6,7 @@ import Footer from '../components/Footer';
 import { ARTICLES, LEGACY_TOPICS, PATHS, SEARCH_CHAPTER_IDS, searchableText, toolName, type ReadingPath, type WikiArticle } from './wikiData';
 import './wiki.css';
 import { SearchWorkflow, CriteriaLogicExample } from './WikiSearchExamples';
+import { WikiApiTester } from './WikiApiTester';
 
 const INDEX = new Map(ARTICLES.map(article => [article.id, article]));
 const FEATURED = ['query-guide', 'saved-work', 'read-labeling', 'notes-guide', 'label-export-guide'];
@@ -55,10 +56,11 @@ export default function WikiPage() {
   }, []);
 
   const article = INDEX.get(route);
-  const activePath: ReadingPath | undefined = article?.path || (route === 'guides' || route === 'methods' ? route : undefined);
+  const activePath: ReadingPath | undefined = article?.path || (route in PATHS ? (route as ReadingPath) : undefined);
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = useMemo(() => ARTICLES.filter(item => (scope === 'all' || item.path === scope) &&
-    words.every(word => searchableText(item).includes(word))), [query, scope]);
+  const allWordsMatches = useMemo(() => ARTICLES.filter(item =>
+    words.every(word => searchableText(item).includes(word))), [query]);
+  const matches = useMemo(() => allWordsMatches.filter(item => scope === 'all' || item.path === scope), [allWordsMatches, scope]);
   const pathMatches = ARTICLES.filter(item => item.path === activePath);
   const groups = [...new Set(pathMatches.map(item => item.group))];
   const pathArticles = groups.flatMap(group => pathMatches.filter(item => item.group === group));
@@ -84,6 +86,7 @@ export default function WikiPage() {
       <nav aria-label="Handbook navigation">
         <a href="#guides" aria-current={activePath === 'guides' ? 'page' : undefined} onClick={() => setQuery('')}>Guides</a>
         <a href="#methods" aria-current={activePath === 'methods' ? 'page' : undefined} onClick={() => setQuery('')}>Data & methods</a>
+        <a href="#api" aria-current={activePath === 'api' ? 'page' : undefined} onClick={() => setQuery('')}>API</a>
         <Link href="/">Back to workspace ↗</Link>
       </nav>
     </header>
@@ -95,7 +98,7 @@ export default function WikiPage() {
             <kbd aria-hidden="true">Ctrl K</kbd></div>
           <label className="wiki-sr-only" htmlFor="wiki-search-scope">Search scope</label>
           <select id="wiki-search-scope" value={scope} onChange={event => setScope(event.target.value as typeof scope)}>
-            <option value="all">Search both paths</option><option value="guides">Guides only</option><option value="methods">Data & methods only</option>
+            <option value="all">Search all paths</option><option value="guides">Guides only</option><option value="methods">Data & methods only</option><option value="api">API only</option>
           </select>
         </form>
         <nav aria-label="Reading paths" className="wiki-path-nav">
@@ -116,14 +119,21 @@ export default function WikiPage() {
           </div>)}
         </nav>}
         {!activePath && !searching && <div className="wiki-sidebar-note"><strong>For safety scientists and reviewers</strong><p>Practical workflows and explanations of evidence. Start with a task, then follow its methods links when you need more depth.</p></div>}
-        <p className="wiki-search-status" role="status">{searching ? `${matches.length} matching article${matches.length === 1 ? '' : 's'}` : `${ARTICLES.length} articles across two reading paths`}</p>
+        <p className="wiki-search-status" role="status">{searching ? `${matches.length} matching article${matches.length === 1 ? '' : 's'}` : `${ARTICLES.length} articles across ${Object.keys(PATHS).length} reading paths`}</p>
       </aside>
       <main id="wiki-main" ref={main} tabIndex={-1} className="wiki-main">
         {searching ? <>
-          <span className="wiki-eyebrow">HANDBOOK SEARCH</span><h1>Find guidance and explanations</h1><p className="wiki-lead">Results for “{query.trim()}” · {matches.length} articles</p>
+          <span className="wiki-eyebrow">HANDBOOK SEARCH</span><h1>Find guidance, methods, and APIs</h1><p className="wiki-lead">Results for “{query.trim()}” · {matches.length} articles</p>
+          <div className="wiki-search-scopes" role="group" aria-label="Filter results by category">
+            <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All ({allWordsMatches.length})</button>
+            {(Object.keys(PATHS) as ReadingPath[]).map(path => {
+              const count = allWordsMatches.filter(item => item.path === path).length;
+              return <button key={path} type="button" aria-pressed={scope === path} onClick={() => setScope(path)}>{PATHS[path].short} ({count})</button>;
+            })}
+          </div>
           {matches.length ? <div className="wiki-search-results">{matches.map(item => <div key={item.id}>{articleLink(item, 'wiki-result')}
             <p className="wiki-search-excerpt">{item.sections.flatMap(section => [...(section.paragraphs || []), ...(section.steps || [])]).find(text => words.some(word => text.toLowerCase().includes(word))) || item.summary}</p>
-          </div>)}</div> : <div className="wiki-empty"><h2>No matching articles</h2><p>Try a tool name, a broader term, or search both paths.</p><button type="button" onClick={() => { setQuery(''); setScope('all'); search.current?.focus(); }}>Clear search</button></div>}
+          </div>)}</div> : <div className="wiki-empty"><h2>No matching articles</h2><p>Try a tool name, endpoint, or broader term, or search all paths.</p><button type="button" onClick={() => { setQuery(''); setScope('all'); search.current?.focus(); }}>Clear search</button></div>}
         </> : article ? <>
           <nav className="wiki-breadcrumbs" aria-label="Breadcrumb"><a href="#home">Handbook</a><span>/</span><a href={`#${article.path}`}>{PATHS[article.path].short}</a><span>/ {article.group}</span>{article.toolId && <span>/ {toolName(article)}</span>}</nav>
           {retired && <p className="wiki-notice">The previous Device Intelligence article has been retired from the reviewer handbook. That tool is currently disabled in the tool catalog. This page explains feature availability.</p>}
@@ -136,6 +146,8 @@ export default function WikiPage() {
               {section.steps && <ol>{section.steps.map(text => <li key={text}>{text}</li>)}</ol>}
               {section.illustration === 'search-workflow' && <SearchWorkflow />}
               {section.illustration === 'criteria-logic' && <CriteriaLogicExample />}
+              {section.code && <pre className="wiki-code-block"><code>{section.code.content}</code></pre>}
+              {section.apiTester && <WikiApiTester endpointId={section.apiTester} />}
               {section.table && <div className="wiki-article-table"><table>
                 <caption className="wiki-sr-only">{section.heading}</caption>
                 <thead><tr>{section.table.columns.map(column => <th scope="col" key={column}>{column}</th>)}</tr></thead>

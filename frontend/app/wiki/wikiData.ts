@@ -1,11 +1,14 @@
 import { TOOLS } from '../platform/registry';
+import type { ApiEndpointId } from './WikiApiTester';
 
-/** Reviewer-facing knowledge: product workflows and evidence interpretation. */
-export type ReadingPath = 'guides' | 'methods';
+/** Reviewer-facing knowledge: product workflows, evidence interpretation, and REST APIs. */
+export type ReadingPath = 'guides' | 'methods' | 'api';
 export interface WikiSection {
   heading: string; paragraphs?: string[]; steps?: string[];
+  code?: { label?: string; content: string };
   table?: { columns: string[]; rows: string[][] };
   illustration?: 'search-workflow' | 'criteria-logic';
+  apiTester?: ApiEndpointId;
 }
 export interface WikiArticle {
   id: string; path: ReadingPath; group: string; toolId?: string; title: string; summary: string;
@@ -13,9 +16,10 @@ export interface WikiArticle {
   action?: { href: string; label: string };
   references?: { title: string; href: string }[];
 }
-export const PATHS = {
+export const PATHS: Record<ReadingPath, { title: string; short: string; description: string }> = {
   guides: { title: 'Complete a review task', short: 'Guides', description: 'Find the right labeling, examine evidence, and preserve your review.' },
   methods: { title: 'Understand data & results', short: 'Data & methods', description: 'Understand sources, analytical outputs, uncertainty, and verification.' },
+  api: { title: 'REST API & automation', short: 'API', description: 'Authenticate with your API key, query CDER-CBER labeling programmatically, and test endpoints live.' },
 };
 export const SEARCH_CHAPTER_IDS = ['query-guide', 'find-labeling', 'search-scope', 'manual-query', 'ai-query', 'label-copilot', 'match-expansion', 'search-results', 'query-codes'];
 const home = { href: '/', label: 'Find labeling' };
@@ -1039,6 +1043,205 @@ const CONTENT: WikiArticle[] = [
     { heading: 'Common reasons', paragraphs: ['A tool can require a particular deployment capability, account permission, or labeling identifier. For example, an application-linked tool needs a suitable application number. Missing tools are not evidence that the product has no relevant safety information.'] },
     { heading: 'Reviewer action', steps: ['Start from the selected labeling’s Toolbox or the available tool directory.', 'Check your account and the product context.', 'Contact your installation’s support team with the task you need to complete; no deployment knowledge is required.'] },
   ], ['account-access', 'toolbox-guide', 'waiting-results']),
+  {
+    id: 'api-overview', path: 'api', group: 'Getting started',
+    title: 'API authentication & base URL',
+    summary: 'Generate your personal REST API key, construct the correct base URL, and authenticate Python requests.',
+    tags: ['API', 'REST', 'key', 'authentication', 'X-API-Key', 'Bearer', 'base URL', 'fdalabel-v3_api', 'python', 'requests', 'quickstart'],
+    related: ['api-status', 'api-search', 'api-labels', 'api-sections', 'api-pvlabeling'],
+    action: { href: '/management?tab=apikey', label: 'Manage your API key' },
+    sections: [
+      {
+        heading: 'Base URL & critical path notice',
+        paragraphs: [
+          'The askFDALabel REST API (v1) queries the CDER-CBER Oracle labeling database directly over HTTPS and returns structured JSON.',
+          'All API routes are served under the /fdalabel-v3_api/api/v1/ prefix (using fdalabel-v3_api/api, not fdalabel-v3/api).',
+        ],
+        table: {
+          columns: ['Component', 'Value'],
+          rows: [
+            ['Base path', 'https://<server-host>/fdalabel-v3_api/api/v1'],
+            ['Target database', 'CDER-CBER Oracle DB (human drug labeling)'],
+            ['Response format', 'application/json (UTF-8)'],
+          ],
+        },
+      },
+      {
+        heading: 'How to get and pass your API key',
+        steps: [
+          'Open Settings & Preferences → Personal REST API Key from your account menu (or use the Manage your API key button above).',
+          'Click Generate API Key and store the key securely. You can regenerate or revoke it at any time.',
+          'Pass the key on every programmatic request using one of the supported authentication methods below.',
+        ],
+        table: {
+          columns: ['Method', 'Format', 'Recommended'],
+          rows: [
+            ['X-API-Key header', 'X-API-Key: <your_api_key>', 'Yes (standard)'],
+            ['Bearer token header', 'Authorization: Bearer <your_api_key>', 'Yes'],
+            ['Query parameter', '?api_key=<your_api_key>', 'Quick testing only'],
+            ['Browser session cookie', 'Active web login in same browser', 'Live wiki tester'],
+          ],
+        },
+      },
+      {
+        heading: 'Available endpoints',
+        table: {
+          columns: ['Endpoint', 'Method', 'Purpose'],
+          rows: [
+            ['/api/v1/status', 'GET', 'Check service health, Oracle DB connection, and authentication status.'],
+            ['/api/v1/search', 'GET, POST', 'Search labels by full text, product name, identifier, route, section, or structured criteria.'],
+            ['/api/v1/labels/<id>', 'GET', 'Retrieve full label metadata and complete SPL XML by Set ID or SPL ID.'],
+            ['/api/v1/sections/<id>', 'GET, POST', 'Extract targeted SPL section XML snippets filtered by LOINC code.'],
+            ['/api/v1/pvlabeling/<id>', 'GET', 'Retrieve cached PV-Profile adverse events table and MedDRA matches as JSON.'],
+          ],
+        },
+      },
+      {
+        heading: 'Python quickstart & live check',
+        paragraphs: ['Run a quick health check against /api/v1/status to verify your host, key, and Oracle connectivity before running larger queries.'],
+        apiTester: 'status',
+      },
+    ],
+  },
+  {
+    id: 'api-status', path: 'api', group: 'Endpoints',
+    title: 'GET /api/v1/status — Service & auth check',
+    summary: 'Verify API availability, CDER-CBER Oracle DB connectivity, and your authenticated user.',
+    tags: ['API', 'status', 'health', 'oracle', 'authentication', 'python', 'endpoint', 'v1'],
+    related: ['api-overview', 'api-search'],
+    sections: [
+      {
+        heading: 'Endpoint specification',
+        paragraphs: ['Returns the operational status of the v1 REST API, whether the CDER-CBER Oracle DB is reachable, whether your API key or session was recognized, and the list of supported endpoints.'],
+        table: {
+          columns: ['Property', 'Details'],
+          rows: [
+            ['URL', '/fdalabel-v3_api/api/v1/status'],
+            ['Method', 'GET'],
+            ['Parameters', 'None required'],
+            ['Response fields', 'status, version, database_target, oracle_connected, authentication, supported_endpoints'],
+          ],
+        },
+      },
+      {
+        heading: 'Python example & live tester',
+        apiTester: 'status',
+      },
+    ],
+  },
+  {
+    id: 'api-search', path: 'api', group: 'Endpoints',
+    title: 'GET / POST /api/v1/search — Search drug labels',
+    summary: 'Query CDER-CBER labeling by full text, product name, identifier, route, dosage form, LOINC section, or structured JSON criteria.',
+    tags: ['API', 'search', 'query', 'full_text', 'q', 'product_name', 'trade_name', 'generic_name', 'appl_num', 'ndc', 'set_id', 'unii', 'epc', 'rld', 'pagination', 'POST', 'GET', 'python', 'endpoint'],
+    related: ['api-overview', 'api-labels', 'api-sections'],
+    sections: [
+      {
+        heading: 'Endpoint specification',
+        paragraphs: ['Supports both GET with flat query parameters and POST with a JSON body (either flat parameters or a structured {"query": {"groups": [...]}} criteria tree). Maximum limit is 1000 results per page (default 50).'],
+        table: {
+          columns: ['Parameter', 'Type', 'Description'],
+          rows: [
+            ['q / full_text', 'string', 'Full-text search across SPL sections (optional mode=simple|advanced).'],
+            ['product_name / trade_name / generic_name', 'string', 'Search by product, brand, generic, or active ingredient (match_mode=contains|equals|starts_with).'],
+            ['identifier / appl_num / ndc / set_id / spl_id / unii', 'string', 'Match an application number (e.g. NDA021436), NDC, Set ID, SPL ID, or UNII.'],
+            ['section / section_text', 'string | list', 'Filter by LOINC section code(s) (e.g. 34066-1,34067-9) and optional section text.'],
+            ['route / dosage_form / labeling_type / application_type', 'string | list', 'Comma-separated or array filters for route, dosage form, doc type, or marketing category.'],
+            ['is_rld / market_status / pharm_class / active_moiety / dea_schedule', 'string | bool', 'Filter by RLD status, EPC pharmacologic class, active moiety, or DEA schedule.'],
+            ['limit / page / offset / sort / dir', 'int / string', 'Pagination (limit 1–1000, page ≥ 1) and sorting (default revised_date desc).'],
+          ],
+        },
+      },
+      {
+        heading: 'Python example & live tester',
+        paragraphs: ['Switch between GET and POST below to edit parameters or the JSON payload, copy the generated Python script, or run a live query.'],
+        apiTester: 'search',
+      },
+    ],
+  },
+  {
+    id: 'api-labels', path: 'api', group: 'Endpoints',
+    title: 'GET /api/v1/labels/:id — Label metadata & full XML',
+    summary: 'Retrieve complete SPL metadata and the full SPL XML document by Set ID or SPL ID.',
+    tags: ['API', 'labels', 'set_id', 'spl_id', 'GUID', 'XML', 'metadata', 'SPL', 'python', 'endpoint'],
+    related: ['api-search', 'api-sections', 'api-pvlabeling'],
+    sections: [
+      {
+        heading: 'Endpoint specification',
+        paragraphs: ['Looks up a single human drug label in the CDER-CBER Oracle DB by its Set ID or SPL ID (GUID) and resolves its full SPL XML document.'],
+        table: {
+          columns: ['Property', 'Details'],
+          rows: [
+            ['URL', '/fdalabel-v3_api/api/v1/labels/<set_id_or_spl_id>'],
+            ['Method', 'GET'],
+            ['Path parameter', 'set_id_or_spl_id — SPL Set ID or SPL ID GUID (e.g. 7e606a5b-010e-4050-bf6c-6712b32bbbc4)'],
+            ['Response fields', 'status, label (metadata + links), xml_content, xml_source, meta'],
+          ],
+        },
+      },
+      {
+        heading: 'Python example & live tester',
+        apiTester: 'labels',
+      },
+    ],
+  },
+  {
+    id: 'api-sections', path: 'api', group: 'Endpoints',
+    title: 'GET / POST /api/v1/sections/:id — Extract sections by LOINC',
+    summary: 'Fetch label metadata and targeted SPL section XML snippets filtered by one or more LOINC codes.',
+    tags: ['API', 'sections', 'LOINC', '34066-1', '34067-9', '34084-4', '34068-7', 'boxed warning', 'indications', 'adverse reactions', 'XML', 'python', 'endpoint'],
+    related: ['api-labels', 'api-search', 'api-pvlabeling'],
+    sections: [
+      {
+        heading: 'Endpoint specification',
+        paragraphs: ['Extracts only the requested SPL sections from a label’s XML using LOINC codes, returning structured section objects with their titles and XML snippets. Omit loinc_code to return all top-level sections.'],
+        table: {
+          columns: ['Common LOINC code', 'SPL Section'],
+          rows: [
+            ['34066-1', 'Boxed Warning'],
+            ['34067-9', 'Indications and Usage'],
+            ['34068-7', 'Dosage and Administration'],
+            ['34070-3', 'Contraindications'],
+            ['43685-7', 'Warnings and Precautions'],
+            ['34084-4', 'Adverse Reactions'],
+          ],
+        },
+      },
+      {
+        heading: 'Python example & live tester',
+        apiTester: 'sections',
+      },
+    ],
+  },
+  {
+    id: 'api-pvlabeling', path: 'api', group: 'Endpoints',
+    title: 'GET /api/v1/pvlabeling/:id — PV-Profile adverse events JSON',
+    summary: 'Retrieve cached PV-Profile adverse event tables, severity tiers, frequencies, MedDRA PTs, and leftover matches.',
+    tags: ['API', 'pvlabeling', 'pv-profile', 'adverse events', 'MedDRA', 'severity tier', 'frequency', 'JSON', 'CSV', 'python', 'endpoint'],
+    related: ['api-labels', 'api-sections', 'pv-guide'],
+    sections: [
+      {
+        heading: 'Endpoint specification',
+        paragraphs: [
+          'Returns the extracted PV-Profile adverse events table and leftover MedDRA dictionary matches in structured JSON corresponding to the PV Labeling CSV export. Also accessible via the alias /api/v1/pv-profile/<set_id_or_spl_id>.',
+          'If no PV-Profile has been generated yet for the requested label, the endpoint returns HTTP 404 with a direct link to generate it in the PV-Profile UI.',
+        ],
+        table: {
+          columns: ['Property', 'Details'],
+          rows: [
+            ['URL', '/fdalabel-v3_api/api/v1/pvlabeling/<set_id_or_spl_id>'],
+            ['Alias', '/fdalabel-v3_api/api/v1/pv-profile/<set_id_or_spl_id>'],
+            ['Method', 'GET'],
+            ['Response fields', 'status, has_pv_profile, label, summary (tier_summary, soc_summary), adverse_events, leftover_terms, pv_profile_tool_url, meta'],
+          ],
+        },
+      },
+      {
+        heading: 'Python example & live tester',
+        apiTester: 'pvlabeling',
+      },
+    ],
+  },
 ];
 
 /** One owner per tool article; names come from the product catalog. */
@@ -1088,6 +1291,18 @@ export const LEGACY_TOPICS: Record<string, string> = {
   '9-1-chemsearch-similarity': 'chem-guide', '10-1-device-clearances-recalls': 'availability', '11-1-reviewer-faq': 'waiting-results',
 };
 export function searchableText(article: WikiArticle): string {
-  return [article.title, article.summary, article.group, toolName(article) || '', ...article.tags,
-    ...article.sections.flatMap(section => [section.heading, ...(section.paragraphs || []), ...(section.steps || []), ...(section.table?.columns || []), ...(section.table?.rows.flat() || [])])].join(' ').toLowerCase();
+  const pathMeta = PATHS[article.path];
+  return [
+    article.title, article.summary, article.group, pathMeta.short, pathMeta.title,
+    toolName(article) || '', ...article.tags,
+    ...article.sections.flatMap(section => [
+      section.heading,
+      ...(section.paragraphs || []),
+      ...(section.steps || []),
+      section.code?.content || '',
+      section.apiTester || '',
+      ...(section.table?.columns || []),
+      ...(section.table?.rows.flat() || []),
+    ]),
+  ].join(' ').toLowerCase();
 }
