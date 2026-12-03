@@ -17,7 +17,7 @@ interface ApiSpec {
   buildPython: (host: string, apiKey: string, method: 'GET' | 'POST', params: Record<string, string>, body: string) => string;
 }
 
-const DEFAULT_SET_ID = '7e606a5b-010e-4050-bf6c-6712b32bbbc4';
+const DEFAULT_SET_ID = '27f15fac-7d98-4114-a2ec-92494a91da98';
 
 const SPECS: Record<ApiEndpointId, ApiSpec> = {
   status: {

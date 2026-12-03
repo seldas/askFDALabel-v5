@@ -1174,7 +1174,7 @@ const CONTENT: WikiArticle[] = [
           rows: [
             ['URL', '/fdalabel-v3_api/api/v1/labels/<set_id_or_spl_id>'],
             ['Method', 'GET'],
-            ['Path parameter', 'set_id_or_spl_id — SPL Set ID or SPL ID GUID (e.g. 7e606a5b-010e-4050-bf6c-6712b32bbbc4)'],
+            ['Path parameter', 'set_id_or_spl_id — SPL Set ID or SPL ID GUID (e.g. 27f15fac-7d98-4114-a2ec-92494a91da98 for Ozempic)'],
             ['Response fields', 'status, label (metadata + links), xml_content, xml_source, meta'],
           ],
         },
