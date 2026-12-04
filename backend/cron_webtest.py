@@ -51,6 +51,7 @@ if str(backend_dir) not in sys.path:
 from app import create_unified_app
 from database import db, SystemTask
 from database.models import WebtestTask, WebtestHistory
+from webtest.url_config import parse_server_and_version, resolve_webtest_url
 
 
 def get_api_url(ui_url: str, version: str = "") -> str:
@@ -148,17 +149,10 @@ def run_webtest_automation(dry_run: bool = False, force: bool = False, verbose: 
         now = datetime.now(timezone.utc).replace(tzinfo=None)
 
         for i, task in enumerate(tasks):
-            url = task.url
-            version = task.version
+            url = resolve_webtest_url(task.url, stored_version=task.version)
+            server, app_ver = parse_server_and_version(url, stored_version=task.version)
+            version = f"{server} - {app_ver}"
             api_url = get_api_url(url, version)
-
-            server = "PROD"
-            if "dev" in url.lower():
-                server = "DEV"
-            elif "tst" in url.lower() or "test" in url.lower():
-                server = "TEST"
-            elif "nctr-crs.fda.gov" in url.lower():
-                server = "PUBLIC"
 
             t0 = time.time()
             count_str = "N/A"

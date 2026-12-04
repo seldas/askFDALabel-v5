@@ -15,6 +15,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 from app import create_unified_app as create_app
 from database import db, SystemTask
 from database.models import WebtestTask, WebtestHistory
+from webtest.url_config import parse_server_and_version, resolve_webtest_url
 
 def get_api_url(ui_url, version=""):
     """Translates a FDALabel UI URL to its corresponding JSON Service URL."""
@@ -81,13 +82,10 @@ def main():
                         print("Task cancelled by user.")
                         sys.exit(0)
 
-                url = task.url
-                version = task.version
+                url = resolve_webtest_url(task.url, stored_version=task.version)
+                server, app_ver = parse_server_and_version(url, stored_version=task.version)
+                version = f"{server} - {app_ver}"
                 api_url = get_api_url(url, version)
-                
-                server = "PROD"
-                if "dev" in url.lower(): server = "DEV"
-                elif "tst" in url.lower() or "test" in url.lower(): server = "TEST"
 
                 start_time = time.time()
                 count_str = "N/A"

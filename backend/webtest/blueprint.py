@@ -10,6 +10,11 @@ import sys
 from database import db, SystemTask
 from database.models import WebtestTask, WebtestHistory
 from dashboard.services.task_service import TaskService
+from webtest.url_config import (
+    get_combined_version,
+    parse_server_and_version,
+    resolve_webtest_url,
+)
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -61,37 +66,15 @@ def get_tasks_info():
     tasks = []
     for t in tasks_db:
         h_data = history_map.get(t.id, {"count": "N/A", "time": 0.0})
-        
-        # Parse Server and Version from URL
-        url_lower = (t.url or "").lower()
-        
-        # 1. Server
-        if 'nctr-crs.fda.gov' in url_lower:
-            server = 'PUBLIC'
-        elif 'ncsvmlblapptst2' in url_lower:
-            server = 'TEST'
-        elif 'ncsvmdbbapp-dev' in url_lower:
-            server = 'DEV'
-        elif 'fdalabel.fda.gov' in url_lower:
-            server = 'PROD'
-        else:
-            server = 'Unknown'
-            
-        # 2. Version
-        if '/fdalabel-r/' in url_lower:
-            app_ver = 'CDER-CBER'
-        elif '/fdalabel/' in url_lower:
-            app_ver = 'FDA'
-        else:
-            app_ver = 'FDA' # Default to FDA if we can't tell
-
+        effective_url = resolve_webtest_url(t.url, stored_version=t.version)
+        server, app_ver = parse_server_and_version(effective_url, stored_version=t.version)
         combined_version = f"{server} - {app_ver}"
 
         tasks.append({
             "task_id": t.id,
             "server": server,
             "version": combined_version,
-            "url": t.url,
+            "url": effective_url,
             "query_details": t.query_details,
             "status": "pending",
             "count": "N/A",
@@ -165,19 +148,6 @@ def start_test():
         'success': True,
         'task_id': new_task.id
     })
-
-def get_combined_version(url):
-    url_lower = (url or "").lower()
-    if 'nctr-crs.fda.gov' in url_lower: server = 'PUBLIC'
-    elif 'ncsvmlblapptst2' in url_lower: server = 'TEST'
-    elif 'ncsvmdbbapp-dev' in url_lower: server = 'DEV'
-    elif 'fdalabel.fda.gov' in url_lower: server = 'PROD'
-    else: server = 'Unknown'
-        
-    if '/fdalabel-r/' in url_lower: app_ver = 'CDER-CBER'
-    elif '/fdalabel/' in url_lower: app_ver = 'FDA'
-    else: app_ver = 'FDA'
-    return f"{server} - {app_ver}"
 
 @webtest_bp.route('/task_history', methods=['GET'])
 def get_task_history():
@@ -283,10 +253,11 @@ def get_date_snapshot():
     task_urls_map = {}
     for t in tasks_db:
         qd = t.query_details or ''
-        version = get_combined_version(t.url)
+        effective_url = resolve_webtest_url(t.url, stored_version=t.version)
+        version = get_combined_version(effective_url, stored_version=t.version)
         if qd not in task_urls_map:
             task_urls_map[qd] = {}
-        task_urls_map[qd][version] = t.url
+        task_urls_map[qd][version] = effective_url
 
     histories = db.session.query(WebtestHistory).filter(
         db.func.date(WebtestHistory.query_date) == target_date
