@@ -107,9 +107,9 @@ def _build_criteria_tree_from_params(params):
     criteria = []
 
     # 1. Full-text search
-    full_text = (params.get('full_text') or params.get('q') or '').strip()
+    full_text = str(params.get('full_text') or params.get('q') or '').strip()
     if full_text:
-        mode = params.get('full_text_mode') or params.get('mode') or 'simple'
+        mode = str(params.get('full_text_mode') or params.get('mode') or 'simple').strip()
         criteria.append({
             'type': 'fullText',
             'value': {
@@ -119,7 +119,7 @@ def _build_criteria_tree_from_params(params):
         })
 
     # 2. Product Name search
-    product_name = (
+    product_name = str(
         params.get('product_name') or params.get('trade_name') or
         params.get('generic_name') or params.get('active_ingredient') or ''
     ).strip()
@@ -134,9 +134,15 @@ def _build_criteria_tree_from_params(params):
             if f in ('trade', 'generic', 'any'):
                 field = f
 
-        op = (params.get('match_mode') or params.get('name_match') or params.get('op') or 'contains').strip().lower()
-        if op not in ('equals', 'contains', 'starts_with'):
-            op = 'contains'
+        raw_op = str(params.get('match_mode') or params.get('name_match') or params.get('op') or 'contains').strip().lower()
+        op_map = {
+            'equals': 'equals',
+            'exact': 'equals',
+            'contains': 'contains',
+            'starts_with': 'startsWith',
+            'startswith': 'startsWith',
+        }
+        op = op_map.get(raw_op, 'contains')
 
         criteria.append({
             'type': 'productName',
@@ -265,7 +271,7 @@ def _build_criteria_tree_from_params(params):
         })
 
     # 8. Labeling Section search
-    section_text = (params.get('section_text') or '').strip()
+    section_text = str(params.get('section_text') or '').strip()
     sections = _as_list_param(params.get('section') or params.get('sections') or params.get('section_loinc'))
     if section_text or sections:
         criteria.append({
@@ -278,13 +284,19 @@ def _build_criteria_tree_from_params(params):
         })
 
     # 9. Market Status
-    market_status_vals = _as_list_param(params.get('market_status') or params.get('marketing_status'))
+    raw_market_status = _as_list_param(params.get('market_status') or params.get('marketing_status'))
+    status_alias = {'active': 'marketed', 'completed': 'discontinued'}
+    market_status_vals = [status_alias.get(v.lower(), v) for v in raw_market_status]
+    custom_status = ''
+    if len(market_status_vals) == 1 and market_status_vals[0].lower() not in ('marketed', 'discontinued'):
+        custom_status = market_status_vals[0]
     start_date_min = str(params.get('start_date_min') or '').strip()
     start_date_max = str(params.get('start_date_max') or '').strip()
     if market_status_vals or start_date_min or start_date_max:
         criteria.append({
             'type': 'marketStatus',
             'value': {
+                'status': custom_status,
                 'values': market_status_vals,
                 'startDateMin': start_date_min,
                 'startDateMax': start_date_max,
@@ -303,7 +315,7 @@ def _build_criteria_tree_from_params(params):
         })
 
     # 11. Active Moiety
-    active_moiety = (params.get('active_moiety') or '').strip()
+    active_moiety = str(params.get('active_moiety') or '').strip()
     if active_moiety:
         moiety_match = str(params.get('moiety_match_type') or '').strip().lower()
         criteria.append({
@@ -700,7 +712,7 @@ def _fetch_label_metadata_row(id_clean):
                        s.AUTHOR_ORG_NORMD_NAME as MANUFACTURER, s.APPR_NUM, s.NDC_CODES, s.NDC3_CODES, s.EFF_TIME as REVISED_DATE,
                        s.MARKET_CATEGORIES, s.DOCUMENT_TYPE, s.ACT_INGR_NAMES as ACTIVE_INGREDIENTS,
                        s.DOSAGE_FORMS, s.ROUTES_OF_ADMINISTRATION as ROUTES, s.EPC,
-                       CASE WHEN EXISTS (SELECT 1 FROM druglabel.SUM_SPL_RLD rld WHERE rld.SPL_ID = s.SPL_ID) THEN 1 ELSE 0 END as IS_RLD,
+                       CASE WHEN EXISTS (SELECT 1 FROM druglabel.SUM_SPL_RLD rld WHERE rld.SPL_ID = s.SPL_ID AND UPPER(rld.RLD) = 'YES') THEN 1 ELSE 0 END as IS_RLD,
                        s.ACT_INGR_UNIIS as ACTIVE_UNIIS
                 FROM {BASE_TABLE_HUMAN} s
                 WHERE UPPER(s.SET_ID) = UPPER(:id) OR UPPER(s.SPL_GUID) = UPPER(:id)
@@ -861,7 +873,7 @@ def get_label_sections_by_id(id_val):
     # Extract requested LOINC codes
     raw_codes = []
     if request.method == 'GET':
-        for key in ('loinc_code', 'loinc', 'sections', 'section', 'code', 'codes'):
+        for key in ('loinc_code', 'loinc_codes', 'loinc', 'sections', 'section', 'code', 'codes'):
             for v in request.args.getlist(key):
                 raw_codes.extend(_as_list_param(v))
     else:
@@ -951,10 +963,10 @@ def get_pvlabeling_by_id(id_val):
     # Check for cached LabelPvProfile
     cached = None
     try:
-        cached = LabelPvProfile.query.filter(
-            (db.func.upper(LabelPvProfile.set_id) == lookup_set_id.upper()) |
-            (db.func.upper(LabelPvProfile.spl_id) == (lookup_spl_id or '').upper())
-        ).first()
+        cond = (db.func.upper(LabelPvProfile.set_id) == lookup_set_id.upper())
+        if lookup_spl_id:
+            cond = cond | (db.func.upper(LabelPvProfile.spl_id) == lookup_spl_id.upper())
+        cached = LabelPvProfile.query.filter(cond).first()
     except Exception as e:
         current_app.logger.warning(f"Error querying LabelPvProfile for {id_clean}: {e}")
 
