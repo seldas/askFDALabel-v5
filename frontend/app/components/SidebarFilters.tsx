@@ -343,7 +343,7 @@ export default function SidebarFilters({
     deaValues,
   );
 
-  // 8. Customized Filter (multi-select checkboxes)
+  // 8. Customized Filter (multi-select checkboxes, no precomputed facet counts)
   const singleStrengthDisabledReason =
     targetDb === 'local'
       ? 'Single strength filtering is available on Oracle targets only.'
@@ -352,8 +352,6 @@ export default function SidebarFilters({
     id: string;
     label: string;
     checked: boolean;
-    count: number;
-    showCount: boolean;
     disabledReason?: string | null;
     onToggle: (checked: boolean) => void;
   }> = [
@@ -361,8 +359,6 @@ export default function SidebarFilters({
       id: 'excludeRepacker',
       label: 'Remove relabeler/repacker',
       checked: isExcludeRepacker,
-      count: getFacetCount('repacker', 'exclude'),
-      showCount: hasFacets && isCounted('repacker'),
       onToggle: (checked: boolean) =>
         updateCriterion('repacker', (prev) => ({
           ...prev,
@@ -373,8 +369,6 @@ export default function SidebarFilters({
       id: 'singleIngredient',
       label: 'Single ingredient',
       checked: isSingleIngredient,
-      count: getFacetCount('singleIngredient', 'only'),
-      showCount: hasFacets && isCounted('singleIngredient'),
       onToggle: (checked: boolean) =>
         updateCriterion('customizedFilter', (prev) => ({
           ...prev,
@@ -385,8 +379,6 @@ export default function SidebarFilters({
       id: 'singleDosageForm',
       label: 'Single dosage form',
       checked: isSingleDosageForm,
-      count: getFacetCount('singleDosageForm', 'only'),
-      showCount: hasFacets && isCounted('singleDosageForm'),
       onToggle: (checked: boolean) =>
         updateCriterion('customizedFilter', (prev) => ({
           ...prev,
@@ -397,8 +389,6 @@ export default function SidebarFilters({
       id: 'singleRoute',
       label: 'Single route',
       checked: isSingleRoute,
-      count: getFacetCount('singleRoute', 'only'),
-      showCount: hasFacets && isCounted('singleRoute'),
       onToggle: (checked: boolean) =>
         updateCriterion('customizedFilter', (prev) => ({
           ...prev,
@@ -409,8 +399,6 @@ export default function SidebarFilters({
       id: 'singleStrength',
       label: 'Single strength',
       checked: isSingleStrength,
-      count: getFacetCount('singleStrength', 'only'),
-      showCount: hasFacets && isCounted('singleStrength'),
       disabledReason: singleStrengthDisabledReason,
       onToggle: (checked: boolean) =>
         updateCriterion('customizedFilter', (prev) => ({
@@ -917,11 +905,6 @@ export default function SidebarFilters({
                       onChange={(e) => opt.onToggle(e.target.checked)}
                     />
                     <span>{opt.label}</span>
-                    {opt.showCount && (
-                      <span className={`fdl-facet-count${opt.count === 0 ? ' fdl-facet-count--zero' : ''}`}>
-                        ({opt.count.toLocaleString()})
-                      </span>
-                    )}
                   </label>
                 ))}
               </div>

@@ -149,19 +149,75 @@ def _build_criteria_tree_from_params(params):
         })
 
     # 3. Product IDs / Identifiers
-    identifier = (
-        params.get('identifier') or params.get('id') or
-        params.get('appl_num') or params.get('application_number') or
-        params.get('ndc') or params.get('set_id') or
-        params.get('spl_id') or params.get('unii') or ''
-    ).strip()
-    if identifier:
+    id_val = {}
+
+    # 3a. Set ID / SPL ID
+    guids = _as_list_param(params.get('set_id')) + _as_list_param(params.get('spl_id'))
+    if len(guids) == 1:
+        id_val['setSplGuid'] = guids[0]
+    elif len(guids) > 1:
+        id_val['setSplGuids'] = guids
+
+    # 3b. Application Number & optional kind (e.g. NDA021436, NDA 021436, 021436)
+    raw_appl = str(params.get('appl_num') or params.get('application_number') or '').strip()
+    raw_appl_kind = str(params.get('appl_kind') or params.get('application_kind') or '').strip().upper()
+    if raw_appl:
+        m = re.match(r'^([A-Za-z]+)\s*-?\s*(\d+)$', raw_appl)
+        if m:
+            id_val['applKind'] = raw_appl_kind or m.group(1).upper()
+            id_val['applNum'] = m.group(2)
+        elif re.search(r'\d', raw_appl):
+            id_val['applNum'] = raw_appl
+            if raw_appl_kind:
+                id_val['applKind'] = raw_appl_kind
+        else:
+            id_val['applKind'] = raw_appl.upper()
+    elif raw_appl_kind:
+        id_val['applKind'] = raw_appl_kind
+
+    # 3c. UNII code
+    raw_unii = str(params.get('unii') or params.get('unii_code') or '').strip().upper()
+    if raw_unii:
+        id_val['uniiCode'] = raw_unii
+        unii_target = str(params.get('unii_target') or params.get('ingredient_type') or 'active').strip().lower()
+        id_val['uniiTarget'] = 'moiety' if unii_target == 'moiety' else 'active'
+
+    # 3d. NDC code
+    raw_ndc = str(params.get('ndc') or params.get('ndc_code') or '').strip()
+    if raw_ndc:
+        id_val['ndcCode'] = raw_ndc
+
+    # 3e. Generic identifier / id parameter (auto-classify format)
+    generic_id = str(params.get('identifier') or params.get('id') or '').strip()
+    if generic_id:
+        if re.match(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', generic_id, re.I):
+            if 'setSplGuids' in id_val:
+                id_val['setSplGuids'].append(generic_id)
+            elif 'setSplGuid' in id_val:
+                id_val['setSplGuids'] = [id_val.pop('setSplGuid'), generic_id]
+            else:
+                id_val['setSplGuid'] = generic_id
+        elif re.match(r'^\d{4,5}-\d{3,4}(-\d{1,2})?$', generic_id):
+            id_val.setdefault('ndcCode', generic_id)
+        elif re.match(r'^([A-Za-z]{2,5})\s*-?\s*(\d{3,7})$', generic_id):
+            m = re.match(r'^([A-Za-z]{2,5})\s*-?\s*(\d{3,7})$', generic_id)
+            id_val.setdefault('applKind', m.group(1).upper())
+            id_val.setdefault('applNum', m.group(2))
+        elif re.match(r'^\d{3,7}$', generic_id):
+            id_val.setdefault('applNum', generic_id)
+        elif re.match(r'^[A-Z0-9]{10}$', generic_id, re.I) and re.search(r'[A-Z]', generic_id, re.I):
+            id_val.setdefault('uniiCode', generic_id.upper())
+            unii_target = str(params.get('unii_target') or params.get('ingredient_type') or 'active').strip().lower()
+            id_val.setdefault('uniiTarget', 'moiety' if unii_target == 'moiety' else 'active')
+        elif re.search(r'\d', generic_id):
+            id_val.setdefault('applNum', generic_id)
+        else:
+            id_val.setdefault('setSplGuid', generic_id)
+
+    if id_val:
         criteria.append({
             'type': 'identifier',
-            'value': {
-                'text': identifier,
-                'ingredientType': params.get('ingredient_type', '')
-            }
+            'value': id_val
         })
 
     # 4. Labeling Type
@@ -176,14 +232,15 @@ def _build_criteria_tree_from_params(params):
             }
         })
 
-    # 5. Application Type / Marketing Category
+    # 5. Application Type / Marketing Category (+ RLD flag)
     app_types = _as_list_param(params.get('application_type') or params.get('marketing_category') or params.get('market_categories'))
-    if app_types:
+    is_rld_flag = str(params.get('is_rld') or '').strip().lower() in ('true', '1', 'yes')
+    if app_types or is_rld_flag:
         criteria.append({
             'type': 'applicationType',
             'value': {
                 'values': app_types,
-                'isRld': False
+                'isRld': is_rld_flag
             }
         })
 
@@ -220,19 +277,17 @@ def _build_criteria_tree_from_params(params):
             }
         })
 
-    # 9. Market Status / RLD
-    is_rld = params.get('is_rld')
+    # 9. Market Status
     market_status_vals = _as_list_param(params.get('market_status') or params.get('marketing_status'))
-    if is_rld is not None or market_status_vals:
-        vals = list(market_status_vals)
-        if str(is_rld).lower() in ('true', '1', 'yes') and 'rld' not in vals:
-            vals.append('rld')
+    start_date_min = str(params.get('start_date_min') or '').strip()
+    start_date_max = str(params.get('start_date_max') or '').strip()
+    if market_status_vals or start_date_min or start_date_max:
         criteria.append({
             'type': 'marketStatus',
             'value': {
-                'values': vals,
-                'startDateMin': params.get('start_date_min', ''),
-                'startDateMax': params.get('start_date_max', ''),
+                'values': market_status_vals,
+                'startDateMin': start_date_min,
+                'startDateMax': start_date_max,
             }
         })
 
@@ -250,21 +305,22 @@ def _build_criteria_tree_from_params(params):
     # 11. Active Moiety
     active_moiety = (params.get('active_moiety') or '').strip()
     if active_moiety:
+        moiety_match = str(params.get('moiety_match_type') or '').strip().lower()
         criteria.append({
             'type': 'activeMoiety',
             'value': {
                 'text': active_moiety,
-                'matchType': 'exact' if str(params.get('moiety_match_type', '')).lower() == 'exact' else 'contains'
+                'op': 'equals' if moiety_match in ('exact', 'equals') else 'contains'
             }
         })
 
     # 12. DEA Schedule
-    dea = (params.get('dea_schedule') or params.get('dea') or '').strip()
-    if dea:
+    dea_vals = _as_list_param(params.get('dea_schedule') or params.get('dea'))
+    if dea_vals:
         criteria.append({
             'type': 'deaSchedule',
             'value': {
-                'schedule': dea
+                'values': dea_vals
             }
         })
 

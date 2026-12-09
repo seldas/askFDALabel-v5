@@ -75,11 +75,6 @@ export interface QueryFacets {
   dosageForms?: FacetItem[];
   pharmClasses?: FacetItem[];
   deaSchedule?: FacetItem[];
-  repacker?: FacetItem[];
-  singleIngredient?: FacetItem[];
-  singleDosageForm?: FacetItem[];
-  singleRoute?: FacetItem[];
-  singleStrength?: FacetItem[];
 }
 
 export interface ResultSet {

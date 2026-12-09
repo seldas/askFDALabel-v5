@@ -49,53 +49,6 @@ import copy
 # Multi-value columns are ';'-delimited in both backends.
 _MAX_SPLIT_PARTS = 20
 
-
-def _oracle_norm_num_sql(col, default_val):
-    """Normalizes an Oracle NUMBER or VARCHAR2 numeric string (e.g. '10.0' -> '10')."""
-    s = f"TRIM(TO_CHAR({col}))"
-    return (
-        f"NVL(CASE WHEN INSTR({s}, '.') > 0 "
-        f"THEN RTRIM(RTRIM({s}, '0'), '.') "
-        f"ELSE {s} END, '{default_val}')"
-    )
-
-
-def oracle_single_strength_sql(alias='m'):
-    """
-    Matches labels that represent a single strength presentation:
-      * Excludes co-packaged kits (PRODUCT_DOSAGE_FORM_TERM = 'KIT').
-      * Requires at least one active ingredient row with a strength value.
-      * Requires all active products (PRODUCT_ID) of the label to share the exact
-        same set of (UNII, numerator value/unit, denominator value/unit) tuples,
-        so fixed-dose combinations with one strength pass, while multi-strength
-        labels and same-concentration/different-volume presentations are excluded.
-    Uses strictly 1-level correlated EXISTS/NOT EXISTS (no LISTAGG, no ORA-00904).
-    """
-    n1 = _oracle_norm_num_sql('pi1.QTY_NUMER_VAL', '0')
-    n3 = _oracle_norm_num_sql('pi3.QTY_NUMER_VAL', '0')
-    d1 = _oracle_norm_num_sql('pi1.QTY_DENOM_VAL', '1')
-    d3 = _oracle_norm_num_sql('pi3.QTY_DENOM_VAL', '1')
-    return (
-        f"(NOT EXISTS (SELECT 1 FROM druglabel.SUM_SPL_DOSAGEFORM dk "
-        f"WHERE dk.SPL_ID = {alias}.SPL_ID AND UPPER(TRIM(dk.PRODUCT_DOSAGE_FORM_TERM)) = 'KIT') "
-        f"AND EXISTS (SELECT 1 FROM druglabel.PROD_INGR pi0 "
-        f"WHERE pi0.SPL_ID = {alias}.SPL_ID AND pi0.IS_ACTIVE = 1 AND pi0.QTY_NUMER_VAL IS NOT NULL) "
-        f"AND NOT EXISTS ("
-        f"SELECT 1 FROM druglabel.PROD_INGR pi1 "
-        f"JOIN druglabel.PROD_INGR pi2 ON pi2.SPL_ID = pi1.SPL_ID "
-        f"AND pi2.PRODUCT_ID <> pi1.PRODUCT_ID AND pi2.IS_ACTIVE = 1 AND pi2.QTY_NUMER_VAL IS NOT NULL "
-        f"WHERE pi1.SPL_ID = {alias}.SPL_ID AND pi1.IS_ACTIVE = 1 AND pi1.QTY_NUMER_VAL IS NOT NULL "
-        f"AND NOT EXISTS ("
-        f"SELECT 1 FROM druglabel.PROD_INGR pi3 "
-        f"WHERE pi3.SPL_ID = pi1.SPL_ID AND pi3.PRODUCT_ID = pi2.PRODUCT_ID AND pi3.IS_ACTIVE = 1 "
-        f"AND NVL(UPPER(TRIM(pi3.UNII)), '-') = NVL(UPPER(TRIM(pi1.UNII)), '-') "
-        f"AND {n3} = {n1} "
-        f"AND NVL(UPPER(TRIM(pi3.QTY_NUMER_UNIT)), '-') = NVL(UPPER(TRIM(pi1.QTY_NUMER_UNIT)), '-') "
-        f"AND {d3} = {d1} "
-        f"AND NVL(UPPER(TRIM(pi3.QTY_DENOM_UNIT)), '-') = NVL(UPPER(TRIM(pi1.QTY_DENOM_UNIT)), '-')"
-        f")))"
-    )
-
 # (category, token, value, label, postgres_predicate, oracle_predicate)
 #
 # `value` is what the sidebar matches its quick-pick against, so it has to stay
@@ -121,26 +74,6 @@ FACET_SCALARS = [
     ('marketStatus', 'status_otc', 'OTC', 'OTC',
      "doc_type ILIKE '%%otc%%'",
      "UPPER(m.DOCUMENT_TYPE) LIKE '%OTC%'"),
-
-    ('repacker', 'exclude', 'exclude', 'Remove relabeler/repacker',
-     "(market_categories NOT ILIKE '%%repack%%' AND market_categories NOT ILIKE '%%relabel%%')",
-     "NOT EXISTS (SELECT 1 FROM druglabel.DGV_SPL_PROD rp WHERE rp.SPL_ID = m.SPL_ID AND TRIM(rp.EQUIV_TO_NDC_CODE) IS NOT NULL)"),
-
-    ('singleIngredient', 'only', 'only', 'Single ingredient',
-     "(SELECT COUNT(DISTINCT upper(btrim(ai.unii))) FROM labeling.active_ingredients_map ai WHERE ai.spl_id = matched.spl_id AND ai.is_active = 1 AND ai.unii IS NOT NULL AND btrim(ai.unii) <> '') = 1",
-     "(SELECT COUNT(DISTINCT UPPER(TRIM(ai.UNII))) FROM druglabel.SUM_SPL_ACT_INGR_UNII ai WHERE ai.SPL_ID = m.SPL_ID AND TRIM(ai.UNII) IS NOT NULL) = 1"),
-
-    ('singleDosageForm', 'only', 'only', 'Single dosage form',
-     "(SELECT COUNT(DISTINCT upper(btrim(v))) FROM unnest(string_to_array(COALESCE(dosage_forms, ''), ';')) v WHERE btrim(v) <> '') = 1",
-     "(SELECT COUNT(DISTINCT UPPER(TRIM(d.PRODUCT_DOSAGE_FORM_TERM))) FROM druglabel.SUM_SPL_DOSAGEFORM d WHERE d.SPL_ID = m.SPL_ID AND TRIM(d.PRODUCT_DOSAGE_FORM_TERM) IS NOT NULL) = 1"),
-
-    ('singleRoute', 'only', 'only', 'Single route',
-     "(SELECT COUNT(DISTINCT upper(btrim(v))) FROM unnest(string_to_array(COALESCE(routes, ''), ';')) v WHERE btrim(v) <> '') = 1",
-     "(SELECT COUNT(DISTINCT UPPER(TRIM(r.ROUTE_SPL_ACCEPTABLE_TERM))) FROM druglabel.SUM_SPL_ROUTE r WHERE r.SPL_ID = m.SPL_ID AND TRIM(r.ROUTE_SPL_ACCEPTABLE_TERM) IS NOT NULL) = 1"),
-
-    ('singleStrength', 'only', 'only', 'Single strength',
-     None,
-     oracle_single_strength_sql(alias='m')),
 ]
 
 # Categories whose values are data rather than a fixed list. Ordered by count

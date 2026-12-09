@@ -27,7 +27,7 @@ only speaks for the Oracle path.
 import re
 from dashboard.services.name_matching import name_match_sql, separator_variants
 from .compiler import TITLE_TO_LOINCS, COMMON_FULLTEXT_WORDS, is_common_fulltext_query
-from .facets import CATEGORY_CRITERION, oracle_single_strength_sql
+from .facets import CATEGORY_CRITERION
 
 _PRODUCT_NAME_COLUMNS = {
     'trade': ['p.NAME'],
@@ -520,9 +520,52 @@ def _compile_single_route(value, alias='s'):
     return None
 
 
+def _oracle_norm_num_sql(col, default_val):
+    """Normalizes an Oracle NUMBER or VARCHAR2 numeric string (e.g. '10.0' -> '10', '.5' -> '0.5')."""
+    s = f"TRIM(TO_CHAR({col}))"
+    stripped = (
+        f"CASE WHEN INSTR({s}, '.') > 0 "
+        f"THEN RTRIM(RTRIM({s}, '0'), '.') "
+        f"ELSE {s} END"
+    )
+    return (
+        f"NVL(CASE WHEN SUBSTR({stripped}, 1, 1) = '.' "
+        f"THEN '0' || {stripped} "
+        f"ELSE {stripped} END, '{default_val}')"
+    )
+
+
 def _compile_single_strength(value, alias='s'):
     if value.get('singleStrength'):
-        return oracle_single_strength_sql(alias=alias)
+        # Compatible with IS_ACTIVE stored as NUMBER (1/0) or VARCHAR2 ('Y'/'N', '1'/'0')
+        active_pi0 = "UPPER(TRIM(TO_CHAR(pi0.IS_ACTIVE))) IN ('1', 'Y')"
+        active_pi1 = "UPPER(TRIM(TO_CHAR(pi1.IS_ACTIVE))) IN ('1', 'Y')"
+        active_pi2 = "UPPER(TRIM(TO_CHAR(pi2.IS_ACTIVE))) IN ('1', 'Y')"
+        active_pi3 = "UPPER(TRIM(TO_CHAR(pi3.IS_ACTIVE))) IN ('1', 'Y')"
+        n1 = _oracle_norm_num_sql('pi1.QTY_NUMER_VAL', '0')
+        n3 = _oracle_norm_num_sql('pi3.QTY_NUMER_VAL', '0')
+        d1 = _oracle_norm_num_sql('pi1.QTY_DENOM_VAL', '1')
+        d3 = _oracle_norm_num_sql('pi3.QTY_DENOM_VAL', '1')
+        return (
+            f"(NOT EXISTS (SELECT 1 FROM druglabel.SUM_SPL_DOSAGEFORM dk "
+            f"WHERE dk.SPL_ID = {alias}.SPL_ID AND UPPER(TRIM(dk.PRODUCT_DOSAGE_FORM_TERM)) = 'KIT') "
+            f"AND EXISTS (SELECT 1 FROM druglabel.PROD_INGR pi0 "
+            f"WHERE pi0.SPL_ID = {alias}.SPL_ID AND {active_pi0} AND pi0.QTY_NUMER_VAL IS NOT NULL) "
+            f"AND NOT EXISTS ("
+            f"SELECT 1 FROM druglabel.PROD_INGR pi1 "
+            f"JOIN druglabel.PROD_INGR pi2 ON pi2.SPL_ID = pi1.SPL_ID "
+            f"AND pi2.PRODUCT_ID <> pi1.PRODUCT_ID AND {active_pi2} AND pi2.QTY_NUMER_VAL IS NOT NULL "
+            f"WHERE pi1.SPL_ID = {alias}.SPL_ID AND {active_pi1} AND pi1.QTY_NUMER_VAL IS NOT NULL "
+            f"AND NOT EXISTS ("
+            f"SELECT 1 FROM druglabel.PROD_INGR pi3 "
+            f"WHERE pi3.SPL_ID = pi1.SPL_ID AND pi3.PRODUCT_ID = pi2.PRODUCT_ID AND {active_pi3} "
+            f"AND NVL(UPPER(TRIM(pi3.UNII)), '-') = NVL(UPPER(TRIM(pi1.UNII)), '-') "
+            f"AND {n3} = {n1} "
+            f"AND NVL(UPPER(TRIM(pi3.QTY_NUMER_UNIT)), '-') = NVL(UPPER(TRIM(pi1.QTY_NUMER_UNIT)), '-') "
+            f"AND {d3} = {d1} "
+            f"AND NVL(UPPER(TRIM(pi3.QTY_DENOM_UNIT)), '-') = NVL(UPPER(TRIM(pi1.QTY_DENOM_UNIT)), '-')"
+            f")))"
+        )
     return None
 
 
@@ -899,6 +942,7 @@ def _compile_identifier(value, bag):
     appl_num = str(value.get('applNum') or '').strip()
     unii_code = str(value.get('uniiCode') or '').strip().upper()
     unii_target = str(value.get('uniiTarget') or 'active').lower()
+    ndc_code = str(value.get('ndcCode') or '').strip()
 
     # Collect all SET IDs / SPL GUIDs without wildcards (pure exact matching)
     all_guids = []
@@ -944,6 +988,11 @@ def _compile_identifier(value, bag):
                 f's.SPL_ID IN (SELECT ing.SPL_ID FROM druglabel.SUM_SPL_GEN_PROD_ACT_INGR_UNII ing '
                 f'WHERE UPPER(ing.UNII) = {p_unii})'
             )
+
+    if ndc_code:
+        ndc_re = re.escape(ndc_code.upper())
+        p_ndc = bag.add(f'(^|[;,[:space:]]){ndc_re}(-|[;,[:space:]]|$)')
+        alts.append(f'(REGEXP_LIKE(UPPER(s.NDC_CODES), {p_ndc}) OR REGEXP_LIKE(UPPER(s.NDC3_CODES), {p_ndc}))')
 
     return '(' + ' AND '.join(alts) + ')' if alts else None
 
