@@ -713,27 +713,28 @@ def handle_query_drugtox(args: Dict[str, Any], user: Any) -> Dict[str, Any]:
         sql = text("""
             SELECT
                 dt."SETID" AS set_id,
-                COALESCE(dt."Trade_Name", s.product_names) AS trade_name,
-                COALESCE(dt."Generic_Proper_Names", s.generic_names) AS generic_name,
+                s.product_names AS trade_name,
+                s.generic_names AS generic_name,
                 dt."Toxicity_Class" AS toxicity_class,
                 dt."Tox_Type" AS tox_type,
-                COALESCE(dt."Author_Organization", s.manufacturer) AS manufacturer,
-                dt."SPL_Effective_Time" AS effective_time,
+                s.manufacturer AS manufacturer,
+                REPLACE(s.revised_date, '-', '') AS effective_time,
                 dt."Update_Notes" AS update_notes,
-                dt."Explanations" AS explanations,
+                dt."Evidence" AS evidence,
                 dt."AI_Summary" AS ai_summary,
+                dt."endpoint" AS endpoint,
+                dt."AI_Model" AS ai_model,
+                dt."Assessment_Date" AS assessment_date,
                 COALESCE(dt."is_historical", 0) AS is_historical
             FROM public.drug_toxicity dt
             LEFT JOIN labeling.sum_spl s ON s.set_id = dt."SETID" AND s.is_latest = TRUE
             WHERE (
                 dt."SETID" = :q_exact
-                OR dt."Trade_Name" ILIKE :q_like
-                OR dt."Generic_Proper_Names" ILIKE :q_like
                 OR s.product_names ILIKE :q_like
                 OR s.generic_names ILIKE :q_like
             )
             AND (:tox_type = 'ALL' OR UPPER(COALESCE(dt."Tox_Type", 'DILI')) = UPPER(:tox_type))
-            ORDER BY COALESCE(dt."is_historical", 0) ASC, dt."SPL_Effective_Time" DESC NULLS LAST
+            ORDER BY COALESCE(dt."is_historical", 0) ASC, s.revised_date DESC NULLS LAST, dt."id" DESC
             LIMIT :limit
         """)
         rows = db.session.execute(
@@ -744,7 +745,7 @@ def handle_query_drugtox(args: Dict[str, Any], user: Any) -> Dict[str, Any]:
         records = []
         for r in rows:
             d = dict(r._mapping)
-            for k in ("explanations", "ai_summary", "update_notes"):
+            for k in ("evidence", "ai_summary", "update_notes"):
                 if isinstance(d.get(k), str) and len(d[k]) > 1500:
                     d[k] = d[k][:1500] + "..."
             records.append(d)
@@ -756,6 +757,7 @@ def handle_query_drugtox(args: Dict[str, Any], user: Any) -> Dict[str, Any]:
             "records": records,
         }
     except Exception as exc:
+        db.session.rollback()
         logger.error("query_drugtox failed: %s", exc)
         return {"error": f"DrugTox query failed: {exc}", "count": 0, "records": []}
 
