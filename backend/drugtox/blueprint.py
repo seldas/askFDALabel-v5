@@ -846,10 +846,12 @@ def get_drug_market(setid):
     sess = get_db_session()
 
     res = sess.execute(text(f"""
-        SELECT {qname("Generic_Proper_Names")} AS {qname("Generic_Proper_Names")},
-               {qname("Tox_Type")} AS {qname("Tox_Type")}
-        FROM {fq_table("drug_toxicity")}
-        WHERE {qname("SETID")} = :setid
+        SELECT s.generic_names AS {qname("Generic_Proper_Names")},
+               dt.{qname("Tox_Type")} AS {qname("Tox_Type")}
+        FROM {fq_table("drug_toxicity")} dt
+        LEFT JOIN labeling.sum_spl s ON s.set_id = dt.{qname("SETID")}
+        WHERE dt.{qname("SETID")} = :setid
+        ORDER BY s.is_latest DESC NULLS LAST
         LIMIT 1
     """), {"setid": setid})
     row = res.fetchone()
@@ -858,6 +860,8 @@ def get_drug_market(setid):
 
     m = dict(row._mapping)
     generic_name = m["Generic_Proper_Names"]
+    if not generic_name:
+        return jsonify([])
     current_tox_type = tox_type or m["Tox_Type"]
 
     market_res = sess.execute(
