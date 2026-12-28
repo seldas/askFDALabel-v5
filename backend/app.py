@@ -38,8 +38,11 @@ def create_unified_app():
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
     
     # 2. Configure CORS for the whole app
+    # Never combine wildcard '*' origins with supports_credentials=True, which would
+    # reflect arbitrary Origin headers alongside Access-Control-Allow-Credentials.
     cors_origins = app.config.get('CORS_ORIGINS', '*')
-    CORS(app, resources={r"/api/*": {"origins": cors_origins}}, supports_credentials=True)
+    allow_credentials = isinstance(cors_origins, list) and '*' not in cors_origins
+    CORS(app, resources={r"/api/*": {"origins": cors_origins}}, supports_credentials=allow_credentials)
 
     # 3. Register Blueprints with prefixes
     app.register_blueprint(search_bp, url_prefix='/api/search')

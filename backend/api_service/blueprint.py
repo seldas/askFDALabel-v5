@@ -41,6 +41,40 @@ MAX_API_LIMIT = 1000
 DEFAULT_API_LIMIT = 50
 
 
+def _extract_user_by_api_key(allow_query: bool = True):
+    """
+    Resolve a User strictly from an explicit API key credential.
+    Returns (user_or_none, key_was_provided).
+
+    When a caller supplies an explicit API key that is invalid or inactive,
+    returns (None, True) so callers do not silently fall back to ambient
+    browser session cookies.
+    """
+    api_key = None
+
+    auth_header = request.headers.get('Authorization', '').strip()
+    if auth_header.lower().startswith('bearer '):
+        api_key = auth_header[7:].strip()
+    elif request.headers.get('X-API-Key'):
+        api_key = request.headers.get('X-API-Key').strip()
+    elif allow_query and request.args.get('api_key'):
+        api_key = request.args.get('api_key').strip()
+
+    if not api_key:
+        return None, False
+
+    user = User.query.filter_by(api_key=api_key).first()
+    if user and getattr(user, 'is_active', True) is not False:
+        try:
+            user.api_key_last_used = utc_now()
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        return user, True
+
+    return None, True
+
+
 def _extract_api_user():
     """
     Extracts the authenticated User associated with this request if an API Key is provided.
@@ -48,29 +82,13 @@ def _extract_api_user():
       - Header 'X-API-Key: <key>'
       - Header 'Authorization: Bearer <key>'
       - Query param '?api_key=<key>'
-      - Current session user (if logged in via web)
+      - Current session user (if logged in via web and no explicit API key was supplied)
     
     Non-blocking: If no key is provided, returns None without halting execution.
     """
-    api_key = None
-    
-    auth_header = request.headers.get('Authorization', '').strip()
-    if auth_header.lower().startswith('bearer '):
-        api_key = auth_header[7:].strip()
-    elif request.headers.get('X-API-Key'):
-        api_key = request.headers.get('X-API-Key').strip()
-    elif request.args.get('api_key'):
-        api_key = request.args.get('api_key').strip()
-
-    if api_key:
-        user = User.query.filter_by(api_key=api_key).first()
-        if user and getattr(user, 'is_active', True) is not False:
-            try:
-                user.api_key_last_used = utc_now()
-                db.session.commit()
-            except Exception:
-                db.session.rollback()
-            return user
+    user, key_provided = _extract_user_by_api_key(allow_query=True)
+    if key_provided:
+        return user
 
     # Fallback to session user if logged in
     from flask_login import current_user

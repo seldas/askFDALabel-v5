@@ -2,6 +2,7 @@ import time
 import re
 import threading
 import logging
+import uuid
 from functools import wraps
 from collections import deque
 from flask import request, jsonify, current_app
@@ -98,7 +99,7 @@ def get_client_identifier():
     # X-Forwarded-For is handled by ProxyFix in app.py
     return request.remote_addr or '127.0.0.1'
 
-def rate_limit(limit: str = None, key_func=None):
+def rate_limit(limit: str = None, key_func=None, config_key: str = None):
     """
     Decorator to apply rate limiting to Flask routes.
     Example: @rate_limit('10 per minute')
@@ -114,7 +115,11 @@ def rate_limit(limit: str = None, key_func=None):
             if not enabled:
                 return f(*args, **kwargs)
                 
-            limit_str = limit or current_app.config.get('RATELIMIT_DEFAULT', '120 per minute')
+            limit_str = (
+                (current_app.config.get(config_key) if config_key else None)
+                or limit
+                or current_app.config.get('RATELIMIT_DEFAULT', '120 per minute')
+            )
             try:
                 max_req, window = parse_rate_limit(limit_str)
             except ValueError:
@@ -131,10 +136,11 @@ def rate_limit(limit: str = None, key_func=None):
             if redis_conn:
                 try:
                     now = time.time()
+                    member = f"{now}:{uuid.uuid4().hex[:8]}"
                     pipe = redis_conn.pipeline()
-                    # Sliding window in Redis using sorted set
+                    # Sliding window in Redis using sorted set with unique member IDs
                     pipe.zremrangebyscore(key, 0, now - window)
-                    pipe.zadd(key, {str(now): now})
+                    pipe.zadd(key, {member: now})
                     pipe.zcard(key)
                     pipe.expire(key, window + 1)
                     results = pipe.execute()
@@ -143,6 +149,11 @@ def rate_limit(limit: str = None, key_func=None):
                     if current_count > max_req:
                         allowed = False
                         retry_after = window
+                        # Remove rejected attempt so retries don't extend the lockout window
+                        try:
+                            redis_conn.zrem(key, member)
+                        except Exception:
+                            pass
                 except Exception as e:
                     logger.debug(f"Redis rate limit check error: {e}, using memory limiter.")
                     allowed, retry_after = _memory_limiter.is_allowed(key, max_req, window)

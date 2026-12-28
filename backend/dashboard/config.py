@@ -27,6 +27,7 @@ class Config:
     RATELIMIT_ENABLED = os.getenv('RATELIMIT_ENABLED', 'True').lower() in ('true', '1', 'yes')
     RATELIMIT_DEFAULT = os.getenv('RATELIMIT_DEFAULT', '120 per minute')
     RATELIMIT_AUTH = os.getenv('RATELIMIT_AUTH', '10 per minute')
+    RATELIMIT_MCP = os.getenv('RATELIMIT_MCP', '60 per minute')
     CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://localhost:6379/0')
     CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', 'redis://localhost:6379/0')
 
@@ -92,8 +93,10 @@ class Config:
     else:
         DATA_DIR = PROJECT_ROOT / 'data'
     
+    ENV_SETTINGS_PATH = os.getenv('ENV_SETTINGS_PATH', str(DATA_DIR / 'config' / 'env_settings.json'))
+
     try:
-        with open('/data/config/env_settings.json', 'r') as f:
+        with open(ENV_SETTINGS_PATH, 'r') as f:
             env_config = __import__('json').load(f)
             is_external_pg = env_config.get("postgres_db") == "external" or env_config.get("active_environment") == "rapid"
             if is_external_pg:

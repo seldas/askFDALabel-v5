@@ -3301,25 +3301,29 @@ def admin_system_settings():
         return jsonify({"success": False, "error": "Unauthorized"}), 403
         
     if request.method == "GET":
-        config = EnvService.get_config()
-        return jsonify({"success": True, "config": config})
+        config = EnvService.redact_config(EnvService.get_config())
+        resp = jsonify({"success": True, "config": config})
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
         
     if request.method == "POST":
-        data = request.json
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"success": False, "error": "Invalid JSON payload"}), 400
         
         old_config = EnvService.get_config()
         
-        EnvService.set_config(data)
+        updated_config = EnvService.set_config(data)
         
         # If database environment or connection parameters changed, trigger reload
         db_changed = (
-            old_config.get("postgres_db") != data.get("postgres_db") or
-            old_config.get("external_pg_host") != data.get("external_pg_host") or
-            old_config.get("external_pg_user") != data.get("external_pg_user") or
-            old_config.get("external_pg_password") != data.get("external_pg_password") or
-            old_config.get("external_pg_database") != data.get("external_pg_database") or
-            old_config.get("oracle_db_env") != data.get("oracle_db_env") or
-            old_config.get("labeling_source") != data.get("labeling_source")
+            old_config.get("postgres_db") != updated_config.get("postgres_db") or
+            old_config.get("external_pg_host") != updated_config.get("external_pg_host") or
+            old_config.get("external_pg_user") != updated_config.get("external_pg_user") or
+            old_config.get("external_pg_password") != updated_config.get("external_pg_password") or
+            old_config.get("external_pg_database") != updated_config.get("external_pg_database") or
+            old_config.get("oracle_db_env") != updated_config.get("oracle_db_env") or
+            old_config.get("labeling_source") != updated_config.get("labeling_source")
         )
         
         if db_changed:
@@ -3363,7 +3367,7 @@ def admin_oracle_settings():
     if request.method == "GET":
         target = FDALabelDBService.resolve_oracle_target()
         env_user, env_password = FDALabelDBService.get_oracle_env_credentials()
-        return jsonify({
+        resp = jsonify({
             "success": True,
             "settings": target,
             "presets": {
@@ -3371,6 +3375,8 @@ def admin_oracle_settings():
                 "tst": {**FDALabelDBService.get_oracle_env_preset("tst"), "user": env_user, "password": env_password},
             },
         })
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     data = request.json or {}
     oracle_env = data.get("oracle_db_env")
@@ -3394,7 +3400,9 @@ def admin_oracle_settings():
     # Drop the pool so the very next Oracle query dials the new target.
     FDALabelDBService.reset_oracle_pool()
 
-    return jsonify({"success": True, "settings": FDALabelDBService.resolve_oracle_target()})
+    resp = jsonify({"success": True, "settings": FDALabelDBService.resolve_oracle_target()})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @api_bp.route("/admin/oracle-test", methods=["POST"])

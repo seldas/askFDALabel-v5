@@ -259,8 +259,124 @@ def _load_orange_book_flags(conn) -> Dict[str, Tuple[bool, bool]]:
     return flags
 
 
+def _get_app_base() -> str:
+    raw = (
+        os.getenv("NEXT_PUBLIC_APP_BASE")
+        or os.getenv("NEXT_PUBLIC_DASHBOARD_BASE")
+        or "/fdalabel-v3"
+    ).strip()
+    if not raw or raw == "/":
+        return ""
+    if not raw.startswith("/"):
+        raw = "/" + raw
+    return raw.rstrip("/")
+
+
 def _label_deep_link(set_id: str) -> str:
-    return f"/fdalabel-v3/labeling/{set_id}" if set_id else ""
+    if not set_id:
+        return ""
+    return f"{_get_app_base()}/labeling/{set_id}"
+
+
+MAX_PLAIN_QUERY_LEN = 500
+MAX_REGEX_QUERY_LEN = 200
+MAX_REGEX_QUANTIFIER_BOUND = 50
+MAX_REGEX_WILDCARDS = 3
+MAX_LABEL_SCAN_SECONDS = float(os.getenv("MCP_MAX_LABEL_SCAN_SECONDS", "15.0"))
+
+
+def _validate_safe_regex(pattern_str: str) -> Optional[str]:
+    """
+    Validate a user-supplied regex to prevent catastrophic backtracking (ReDoS).
+    Returns an error message string if unsafe, or None if acceptable.
+    """
+    if len(pattern_str) > MAX_REGEX_QUERY_LEN:
+        return f"Regex pattern exceeds maximum length ({MAX_REGEX_QUERY_LEN} characters)."
+
+    # Reject backreferences and lookarounds (not needed for clinical text grep)
+    if re.search(r"(?<!\\)\\[1-9]", pattern_str) or "(?P=" in pattern_str:
+        return "Regex backreferences are not permitted."
+    if re.search(r"\(\?(?:=|!|<=|<!)", pattern_str):
+        return "Regex lookaround assertions are not permitted."
+
+    # Limit wildcard repeats like .* or .+
+    if len(re.findall(r"(?<!\\)\.\s*[*+]", pattern_str)) > MAX_REGEX_WILDCARDS:
+        return f"Regex contains too many wildcard quantifiers (max {MAX_REGEX_WILDCARDS})."
+
+    # Walk pattern tracking escapes, character classes, and nested quantifiers
+    in_char_class = False
+    escaped = False
+    # Each stack frame records whether the group contains any quantifier (*, +, {m,n})
+    group_has_quantifier: List[bool] = []
+    i = 0
+    n = len(pattern_str)
+    while i < n:
+        ch = pattern_str[i]
+        if escaped:
+            escaped = False
+            i += 1
+            continue
+        if ch == "\\":
+            escaped = True
+            i += 1
+            continue
+        if in_char_class:
+            if ch == "]":
+                in_char_class = False
+            i += 1
+            continue
+        if ch == "[":
+            in_char_class = True
+            i += 1
+            continue
+        if ch == "(":
+            group_has_quantifier.append(False)
+            i += 1
+            continue
+        if ch == ")":
+            inner_quantified = group_has_quantifier.pop() if group_has_quantifier else False
+            # Look ahead to see if this group itself is quantified
+            j = i + 1
+            group_is_quantified = False
+            if j < n and pattern_str[j] in ("*", "+"):
+                group_is_quantified = True
+            elif j < n and pattern_str[j] == "{":
+                m_q = re.match(r"\{(\d+)(?:,(\d*))?\}", pattern_str[j:])
+                if m_q:
+                    hi_str = m_q.group(2)
+                    lo_val = int(m_q.group(1))
+                    if hi_str is None:
+                        group_is_quantified = lo_val > 1
+                    elif hi_str == "":
+                        group_is_quantified = True
+                    else:
+                        group_is_quantified = int(hi_str) > 1
+            if inner_quantified and group_is_quantified:
+                return "Nested quantifiers in regex are not permitted (ReDoS protection)."
+            if (inner_quantified or group_is_quantified) and group_has_quantifier:
+                group_has_quantifier[-1] = True
+            i += 1
+            continue
+        if ch in ("*", "+"):
+            if group_has_quantifier:
+                group_has_quantifier[-1] = True
+            i += 1
+            continue
+        if ch == "{":
+            m_q = re.match(r"\{(\d+)(?:,(\d*))?\}", pattern_str[i:])
+            if m_q:
+                lo_val = int(m_q.group(1))
+                hi_str = m_q.group(2)
+                hi_val = int(hi_str) if (hi_str is not None and hi_str != "") else lo_val
+                if lo_val > MAX_REGEX_QUANTIFIER_BOUND or hi_val > MAX_REGEX_QUANTIFIER_BOUND:
+                    return f"Regex repetition bound exceeds maximum ({MAX_REGEX_QUANTIFIER_BOUND})."
+                if group_has_quantifier and (hi_str == "" or hi_val > 1):
+                    group_has_quantifier[-1] = True
+                i += len(m_q.group(0))
+                continue
+        i += 1
+
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -816,11 +932,21 @@ def handle_search_within_labels(args: Dict[str, Any], user: Any) -> Dict[str, An
 
     is_regex = bool(args.get("is_regex", False))
     rld_only = bool(args.get("rld_only", True))
-    max_labels = max(1, min(int(args.get("max_labels", 20)), 50))
-    max_snippets = max(1, min(int(args.get("max_snippets_per_label", 3)), 10))
+    try:
+        max_labels = max(1, min(int(args.get("max_labels", 20)), 50))
+        max_snippets = max(1, min(int(args.get("max_snippets_per_label", 3)), 10))
+    except (TypeError, ValueError):
+        return {"error": "max_labels and max_snippets_per_label must be integers."}
     section_queries = [
         str(s).strip() for s in (args.get("section_queries") or []) if str(s).strip()
     ]
+
+    if is_regex:
+        regex_err = _validate_safe_regex(query)
+        if regex_err:
+            return {"error": regex_err}
+    elif len(query) > MAX_PLAIN_QUERY_LEN:
+        return {"error": f"Query exceeds maximum length ({MAX_PLAIN_QUERY_LEN} characters)."}
 
     try:
         pattern = re.compile(query if is_regex else re.escape(query), re.IGNORECASE)
@@ -945,9 +1071,14 @@ def handle_search_within_labels(args: Dict[str, Any], user: Any) -> Dict[str, An
 
         scanned_count = 0
         unreadable_count = 0
+        truncated_by_timeout = False
+        scan_deadline = time.monotonic() + MAX_LABEL_SCAN_SECONDS
         matches_out: List[Dict[str, Any]] = []
 
         for cand in candidates:
+            if time.monotonic() > scan_deadline:
+                truncated_by_timeout = True
+                break
             sid = cand["set_id"]
             xml_content, source = FDALabelDBService.resolve_spl_xml(sid, spl_id=cand.get("spl_id"))
             if not xml_content:
@@ -1025,6 +1156,7 @@ def handle_search_within_labels(args: Dict[str, Any], user: Any) -> Dict[str, An
             "scanned_labels": scanned_count,
             "matched_labels": len(matches_out),
             "unreadable_labels": unreadable_count,
+            "truncated_by_timeout": truncated_by_timeout,
             "matches": matches_out,
         }
     finally:
