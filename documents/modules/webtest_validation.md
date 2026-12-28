@@ -18,7 +18,7 @@ RAPID deployments disable the tool.
 
 The application and deployment no longer depend on the legacy
 `backend/webtest/history/` or `backend/webtest/results/` directories. Existing
-files are not removed by this change. `backend/migrate_webtest_to_pg.py` is a
+files are not removed by this change. `backend/database/scripts/legacy/migrate_webtest_to_pg.py` is a
 one-time utility for importing legacy spreadsheets; it reads the old location
 and **deletes existing WebTest tasks and history before import**. Do not run it
 on a populated database without a backup and a deliberate migration plan.

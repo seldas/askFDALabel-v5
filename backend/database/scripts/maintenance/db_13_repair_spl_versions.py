@@ -7,7 +7,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+_SCRIPTS_DIR = Path(__file__).resolve().parent.parent
+_BACKEND_DIR = _SCRIPTS_DIR.parent.parent
+sys.path.insert(0, str(_SCRIPTS_DIR))
+sys.path.insert(0, str(_BACKEND_DIR))
 from pg_utils import PGUtils
 from spl_lineage import xml_version, lineage_sql, lineage_plan_sql
 from dashboard.services.fdalabel_db import FDALabelDBService

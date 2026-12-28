@@ -59,7 +59,11 @@ python backend/database/scripts/db_11_import_dili_reference.py   # DILI Rule-of-
 python backend/database/scripts/db_14_import_unii_structures.py  # FDA UNII SMILES for local RDKit search
 ```
 
-Also available: `db_08_import_archive_labels.py`, `db_12_drop_fulltext_search.py` (one-way migration), `db_13_repair_spl_versions.py`.
+Also available (see `backend/database/scripts/README.md` for full catalog):
+- **Core imports:** `db_08_import_archive_labels.py`
+- **Maintenance (`maintenance/`):** `db_09_update_columns.py`, `db_13_repair_spl_versions.py`, `sync_schema.py`, `pg_fix_identity.py`, `pg_import_csv.py`
+- **Diagnostics (`diagnostics/`):** `check_schema.py`, `check_sum_spl_cols.py`, `list_tables_pg.py`, `debug_admin.py`
+- **Legacy (`legacy/`):** `db_12_drop_fulltext_search.py` (one-way migration), `add_is_admin_column.py`, `update_user_schema.py`, `fix_favorite_columns.py`, `migrate_webtest_to_pg.py`
 
 ### Verification & linting
 

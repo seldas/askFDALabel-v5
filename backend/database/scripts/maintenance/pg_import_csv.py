@@ -17,7 +17,8 @@ if (repo_root / 'backend').exists():
 else:
     sys.path.append(str(repo_root))
 
-# Add current scripts directory for local module imports
+# Add parent scripts directory for shared module imports (pg_utils)
+sys.path.append(str(current_dir.parent))
 sys.path.append(str(current_dir))
 
 if os.path.exists('/data'):

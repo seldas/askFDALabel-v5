@@ -29,6 +29,9 @@ python backend/database/scripts/db_07_import_labels.py --skip-unpack
 
 # 7. Import Drug-Induced Liver Injury (DILI) Rule-of-Two reference set
 python backend/database/scripts/db_11_import_dili_reference.py
+
+# 8. Import FDA UNII chemical structures (SMILES) for local RDKit search
+python backend/database/scripts/db_14_import_unii_structures.py
 ```
 
 ---
@@ -41,10 +44,10 @@ To ingest bare `.xml` files from archived SPL datasets into `labeling.sum_spl`:
 python backend/database/scripts/db_08_import_archive_labels.py
 ```
 
-### Dropping Legacy Full-Text Search Vectors (`db_12`)
+### Dropping Legacy Full-Text Search Vectors (`legacy/db_12`)
 For databases upgraded from older AskFDALabel versions that still hold full-text search columns (`spl_sections`, `search_vector TSVECTOR`, `sum_spl.full_search_vector`):
 ```bash
-python backend/database/scripts/db_12_drop_fulltext_search.py
+python backend/database/scripts/legacy/db_12_drop_fulltext_search.py
 ```
 This is a one-way migration that reclaims hundreds of gigabytes of disk space and aligns the database with the modern v5 schema.
 # Repairing SPL revision history
@@ -67,11 +70,11 @@ The optimized repair command has two phases:
 
 ```bash
 # Read-only audit
-python backend/database/scripts/db_13_repair_spl_versions.py
+python backend/database/scripts/maintenance/db_13_repair_spl_versions.py
 # Apply, with bounded batches (default batch size: 100)
-python backend/database/scripts/db_13_repair_spl_versions.py --apply --batch-size 100
+python backend/database/scripts/maintenance/db_13_repair_spl_versions.py --apply --batch-size 100
 # Restrict both phases to one Set ID
-python backend/database/scripts/db_13_repair_spl_versions.py --set-id SET_ID --apply
+python backend/database/scripts/maintenance/db_13_repair_spl_versions.py --set-id SET_ID --apply
 ```
 
 Apply writes JSONL backups of changed values to `data/version_repair/before-*.jsonl`

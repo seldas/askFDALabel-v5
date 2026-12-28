@@ -1,9 +1,13 @@
 import os
 import sys
+from pathlib import Path
 import pandas as pd
 from datetime import datetime, timezone
 
-# We are in the backend directory, so we don't need to append '..'
+_BACKEND_DIR = Path(__file__).resolve().parents[3]
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
+
 from app import create_unified_app as create_app
 from database import db
 from database.models import WebtestTask, WebtestHistory
@@ -22,7 +26,7 @@ def parse_history_datetime(val):
         return None
 
 def migrate_unified(app_context):
-    webtest_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), 'webtest'))
+    webtest_dir = str(_BACKEND_DIR / 'webtest')
     history_dir = os.path.join(webtest_dir, 'history')
     
     # 1. Collect all unique URLs across both templates and history files

@@ -107,8 +107,12 @@ All modules share `api_bp` mounted at `/api/dashboard` (registered via `api/__in
 
 ## 5. Database Scripts Index (`backend/database/scripts/`)
 
+Organized by lifecycle (see `backend/database/scripts/README.md` for details):
+
+### Active Initialization & Import Pipeline (Root)
 | Script | Purpose |
 |---|---|
+| `pg_utils.py`, `spl_lineage.py` | Shared PostgreSQL helper and SPL version lineage SQL |
 | `db_02_init_labeling_schema.py` | Creates `labeling` schema tables (`sum_spl`, `active_ingredients_map`, `epc_map`, `unii_chem_struct`, etc.) + `pg_trgm` GIN indexes |
 | `db_03_init_public_schema.py` | Initializes `public` schema via SQLAlchemy `db.create_all()` |
 | `db_04_import_orange_book.py` | Imports FDA Orange Book RLD/RS flags |
@@ -116,11 +120,23 @@ All modules share `api_bp` mounted at `/api/dashboard` (registered via `api/__in
 | `db_06_create_admin.py` | Seeds initial admin user |
 | `db_07_import_labels.py` | Bulk/monthly DailyMed SPL label import (`--force --skip-unpack`) |
 | `db_08_import_archive_labels.py` | Archived SPL version sets import |
-| `db_09_update_columns.py` | Backfills derived columns on `labeling.sum_spl` |
 | `db_11_import_dili_reference.py` | Imports DILI Rule-of-Two reference set |
-| `db_12_drop_fulltext_search.py` | One-way migration removing legacy `spl_sections` TSVECTOR tables |
-| `db_13_repair_spl_versions.py` | Repairs SPL version lineage flags (`is_latest`) |
 | `db_14_import_unii_structures.py` | Downloads FDA `UNII_Data.zip` and upserts SMILES into `labeling.unii_chem_struct` |
+
+### Categorized Utility Subfolders
+| Folder | Scripts |
+|---|---|
+| `maintenance/` | `db_09_update_columns.py`, `db_13_repair_spl_versions.py`, `sync_schema.py`, `pg_fix_identity.py`, `pg_import_csv.py` |
+| `diagnostics/` | `check_schema.py`, `check_sum_spl_cols.py`, `list_tables_pg.py`, `debug_admin.py` |
+| `legacy/` | `db_12_drop_fulltext_search.py`, `add_is_admin_column.py`, `update_user_schema.py`, `fix_favorite_columns.py`, `migrate_webtest_to_pg.py` |
+
+### Other Operational Scripts
+| Path | Purpose |
+|---|---|
+| `start_server.py`, `start_fdalabelv3.sh` | Main Docker Compose / Apptainer server orchestrator & SLURM wrapper |
+| `backend/cron_webtest.py` | Scheduled WebTest cron runner (kept at `backend/` root for crontab compatibility) |
+| `deploy/rapid_migration/` | RAPID package export/import and PostgreSQL dump/restore scripts |
+| `frontend/scripts/` | `start-frontend.js`, `check-hardcoded-colors.js` |
 
 ---
 

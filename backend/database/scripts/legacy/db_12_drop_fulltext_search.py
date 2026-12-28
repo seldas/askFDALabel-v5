@@ -50,11 +50,13 @@ from pathlib import Path
 
 # Path setup for standalone or containerized execution
 current_dir = Path(__file__).resolve().parent
+scripts_dir = current_dir.parent
+sys.path.insert(0, str(scripts_dir))
 for parent in [current_dir] + list(current_dir.parents):
     if (parent / 'backend').exists():
         sys.path.append(str(parent / 'backend'))
         break
-    elif (parent / 'pg_utils.py').exists() or (parent / 'database' / 'scripts').exists():
+    elif (parent / 'database' / 'scripts').exists():
         sys.path.append(str(parent))
         break
 sys.path.append(str(current_dir))
