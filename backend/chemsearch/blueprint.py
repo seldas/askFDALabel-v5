@@ -578,6 +578,153 @@ def _row_to_result(row: dict, scores: dict, match_type: str) -> dict:
     }
 
 
+def _search_postgres(
+    pg_conn,
+    raw_input: str,
+    canonical: str,
+    match_type: str,
+    threshold: float,
+    limit: int,
+    offset: int,
+    cache_key: str,
+    cached: dict,
+    cache_hit: bool,
+    warnings: list,
+):
+    """Local PostgreSQL fallback for POST /api/chemsearch/search using labeling.unii_chem_struct."""
+    from search.mcp_advanced_tools import (
+        _get_local_structure_library,
+        _load_orange_book_flags,
+        _normalize_appl_digits,
+    )
+
+    if cache_hit:
+        matched_uniis = cached['uniis']
+        scores = cached['scores']
+    else:
+        lib = _get_local_structure_library(pg_conn)
+        if lib.size == 0:
+            return jsonify({
+                'error': (
+                    'Local chemical structure table labeling.unii_chem_struct is empty. '
+                    'Run backend/database/scripts/db_14_import_unii_structures.py to import FDA UNII SMILES.'
+                )
+            }), 503
+
+        matched_uniis = []
+        scores = {}
+
+        if match_type == 'exact':
+            for i in range(lib.size):
+                try:
+                    m = Chem.Mol(lib.blobs[i])
+                    if Chem.MolToSmiles(m) == canonical:
+                        matched_uniis.append(lib.uniis[i])
+                except Exception:
+                    continue
+        elif match_type == 'substructure':
+            query_mol = Chem.MolFromSmiles(canonical)
+            if query_mol is None:
+                return jsonify({'error': 'Could not build query molecule from SMILES.'}), 400
+            query_pattern = Chem.PatternFingerprint(query_mol, fpSize=_FP_BITS)
+            for i, pattern in enumerate(lib.patterns):
+                if not DataStructs.AllProbeBitsMatch(query_pattern, pattern):
+                    continue
+                try:
+                    m = Chem.Mol(lib.blobs[i])
+                except Exception:
+                    continue
+                if m.HasSubstructMatch(query_mol):
+                    matched_uniis.append(lib.uniis[i])
+            _cache_put(cache_key, matched_uniis, scores)
+        else:
+            query_mol = Chem.MolFromSmiles(canonical)
+            if query_mol is None:
+                return jsonify({'error': 'Could not build query molecule from SMILES.'}), 400
+            query_fp = _morgan_fp(query_mol)
+            sims = DataStructs.BulkTanimotoSimilarity(query_fp, lib.morgans)
+            for i, sim in enumerate(sims):
+                if sim >= threshold:
+                    u = lib.uniis[i]
+                    matched_uniis.append(u)
+                    scores[u] = float(sim)
+            matched_uniis.sort(key=lambda u: scores.get(u, 0.0), reverse=True)
+            _cache_put(cache_key, matched_uniis, scores)
+
+    label_rows = []
+    if matched_uniis:
+        ob_flags = _load_orange_book_flags(pg_conn)
+        seen = set()
+        with pg_conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT DISTINCT
+                    s.set_id,
+                    s.spl_id,
+                    s.product_names,
+                    s.generic_names,
+                    s.manufacturer,
+                    s.appr_num,
+                    s.ndc_codes,
+                    s.revised_date,
+                    s.market_categories,
+                    s.doc_type AS document_type,
+                    s.active_ingredients,
+                    s.dosage_forms,
+                    s.routes,
+                    s.epc,
+                    s.is_rld,
+                    s.is_rs,
+                    s.initial_approval_year,
+                    m.unii AS match_unii
+                FROM labeling.active_ingredients_map m
+                JOIN labeling.sum_spl s ON s.spl_id = m.spl_id
+                WHERE m.is_active = 1
+                  AND s.is_latest = TRUE
+                  AND m.unii = ANY(%s)
+                """,
+                (matched_uniis,),
+            )
+            for r in cur.fetchall():
+                d = dict(r) if isinstance(r, dict) else {
+                    'set_id': r[0], 'spl_id': r[1], 'product_names': r[2],
+                    'generic_names': r[3], 'manufacturer': r[4], 'appr_num': r[5],
+                    'ndc_codes': r[6], 'revised_date': r[7], 'market_categories': r[8],
+                    'document_type': r[9], 'active_ingredients': r[10], 'dosage_forms': r[11],
+                    'routes': r[12], 'epc': r[13], 'is_rld': r[14], 'is_rs': r[15],
+                    'initial_approval_year': r[16], 'match_unii': r[17],
+                }
+                key = (d.get('spl_id'), d.get('match_unii'))
+                if key in seen:
+                    continue
+                seen.add(key)
+                norm_no = _normalize_appl_digits(d.get('appr_num'))
+                ob_rld, ob_rs = ob_flags.get(norm_no, (False, False))
+                d['is_rld'] = 1 if (d.get('is_rld') or ob_rld) else 0
+                d['is_rs'] = 1 if (d.get('is_rs') or ob_rs) else 0
+                d['active_uniis'] = d.get('match_unii')
+                label_rows.append(d)
+
+    label_rows = _sort_rows(label_rows, scores, match_type)
+    total = len(label_rows)
+    page_rows = label_rows[offset: offset + limit]
+    results = [_row_to_result(r, scores, match_type) for r in page_rows]
+
+    return jsonify({
+        'results':             results,
+        'total':               total,
+        'limit':               limit,
+        'offset':              offset,
+        'query_smiles':        canonical,
+        'match':               match_type,
+        'threshold':           threshold if match_type == 'similarity' else None,
+        'matched_uniis_count': len(matched_uniis),
+        'cached':              cache_hit,
+        'data_source':         'local_postgres',
+        'warnings':            warnings,
+    })
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -698,10 +845,29 @@ def search():
 
     try:
         conn = _oracle()
-    except RuntimeError as e:
-        return jsonify({'error': str(e)}), 503
+        use_postgres = False
+    except RuntimeError:
+        from dashboard.services.fdalabel_db import FDALabelDBService
+        conn = FDALabelDBService.get_postgres_connection()
+        if conn is None:
+            return jsonify({'error': 'Neither Oracle nor local PostgreSQL database is available.'}), 503
+        use_postgres = True
 
     try:
+        if use_postgres:
+            return _search_postgres(
+                conn,
+                raw_input=raw_input,
+                canonical=canonical,
+                match_type=match_type,
+                threshold=threshold,
+                limit=limit,
+                offset=offset,
+                cache_key=cache_key,
+                cached=cached,
+                cache_hit=cache_hit,
+                warnings=warnings,
+            )
         # ----------------------------------------------------------------
         # Cached screen — matched UNIIs and scores are already known
         # ----------------------------------------------------------------
@@ -900,17 +1066,23 @@ def get_label_structures():
 
                 if target_spl_id:
                     cursor.execute(
-                        "SELECT substance_name, unii FROM labeling.active_ingredients_map WHERE spl_id = %s",
+                        """
+                        SELECT m.substance_name, m.unii, u.smiles
+                        FROM labeling.active_ingredients_map m
+                        LEFT JOIN labeling.unii_chem_struct u ON u.unii = m.unii
+                        WHERE m.spl_id = %s AND COALESCE(m.is_active, 1) = 1
+                        """,
                         (target_spl_id,)
                     )
                     rows = cursor.fetchall()
                     for r in rows:
                         sname = r[0] if isinstance(r, tuple) else r.get('substance_name')
                         unii = r[1] if isinstance(r, tuple) else r.get('unii')
+                        smi = r[2] if isinstance(r, tuple) else r.get('smiles')
                         components.append({
                             'name': sname or unii or 'Unknown',
                             'unii': unii or None,
-                            'smiles': None
+                            'smiles': smi or None,
                         })
                 cursor.close()
             except Exception as e:

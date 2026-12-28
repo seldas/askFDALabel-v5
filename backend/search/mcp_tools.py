@@ -1310,6 +1310,143 @@ def build_default_registry() -> MCPToolRegistry:
         handler=handle_query_orange_book,
     ))
 
+    from search.mcp_advanced_tools import (
+        handle_audit_class_labeling,
+        handle_search_by_structure,
+        handle_search_within_labels,
+    )
+
+    reg.register(MCPTool(
+        name="search_by_structure",
+        description=(
+            "Search FDA-approved drug labels by chemical structure (SMILES, InChI, or InChIKey) "
+            "using RDKit Morgan Tanimoto similarity, substructure, or exact match. Returns matching "
+            "compounds resolved to their FDA reference drug labels (RLD-first) with optional clinical "
+            "section excerpts (e.g. Boxed Warning, Warnings and Precautions)."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "structure": {
+                    "type": "string",
+                    "description": "Chemical structure as SMILES, InChI, or InChIKey.",
+                },
+                "match_type": {
+                    "type": "string",
+                    "enum": ["similarity", "substructure", "exact"],
+                    "default": "similarity",
+                    "description": "RDKit screening mode.",
+                },
+                "threshold": {
+                    "type": "number",
+                    "default": 0.7,
+                    "minimum": 0.3,
+                    "maximum": 1.0,
+                    "description": "Minimum Tanimoto similarity (used when match_type='similarity').",
+                },
+                "rld_only": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Restrict to FDA reference products (RLD/NDA/BLA) to avoid generic duplicates.",
+                },
+                "include_sections": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional SPL sections to extract for matched drugs, e.g. ['Boxed Warning', 'Warnings and Precautions'].",
+                },
+                "max_chars_per_section": {
+                    "type": "integer",
+                    "default": 800,
+                    "minimum": 200,
+                    "maximum": 2500,
+                },
+                "limit": {"type": "integer", "default": 10, "minimum": 1, "maximum": 20},
+            },
+            "required": ["structure"],
+        },
+        handler=handle_search_by_structure,
+    ))
+
+    reg.register(MCPTool(
+        name="audit_class_labeling",
+        description=(
+            "Batch audit FDA reference drug labels belonging to an Established Pharmacologic Class (EPC). "
+            "Resolves unique RLD/NDA/BLA products in the class and extracts requested SPL sections "
+            "(e.g. Boxed Warning, Warnings and Precautions) with a class-wide presence summary in one call."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "epc": {
+                    "type": "string",
+                    "description": "EPC class name or substring, e.g. 'Sodium-Glucose Cotransporter 2', 'GLP-1', 'HMG-CoA Reductase'.",
+                },
+                "section_queries": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "default": ["Boxed Warning"],
+                    "description": "SPL section titles or LOINC codes to extract. Pass [] to list class RLDs without reading XML.",
+                },
+                "rld_only": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Restrict to unique reference NDA/BLA/RLD products per application.",
+                },
+                "max_chars_per_section": {
+                    "type": "integer",
+                    "default": 1200,
+                    "minimum": 200,
+                    "maximum": 4000,
+                },
+                "limit": {"type": "integer", "default": 15, "minimum": 1, "maximum": 30},
+            },
+            "required": ["epc"],
+        },
+        handler=handle_audit_class_labeling,
+    ))
+
+    reg.register(MCPTool(
+        name="search_within_labels",
+        description=(
+            "Server-side grep across FDA SPL XML clinical text for a keyword, phrase, or regex pattern "
+            "within explicit set_ids, an EPC pharmacologic class, or a drug name. Returns compact "
+            "matched snippets with section titles, LOINC codes, and match counts."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Keyword, phrase, or regex pattern to search inside SPL XML text, e.g. 'ketoacidosis' or 'QT prolongation|torsades'.",
+                },
+                "set_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Explicit list of SPL set_id UUIDs to scan (up to 50).",
+                },
+                "epc": {
+                    "type": "string",
+                    "description": "Optional EPC pharmacologic class scope, e.g. 'Sodium-Glucose Cotransporter 2'.",
+                },
+                "drug_name": {
+                    "type": "string",
+                    "description": "Optional drug/generic/ingredient name scope.",
+                },
+                "section_queries": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional SPL sections to restrict scanning, e.g. ['Boxed Warning', 'Warnings and Precautions', 'Adverse Reactions'].",
+                },
+                "is_regex": {"type": "boolean", "default": False},
+                "rld_only": {"type": "boolean", "default": True},
+                "max_labels": {"type": "integer", "default": 20, "minimum": 1, "maximum": 50},
+                "max_snippets_per_label": {"type": "integer", "default": 3, "minimum": 1, "maximum": 10},
+            },
+            "required": ["query"],
+        },
+        handler=handle_search_within_labels,
+    ))
+
     return reg
 
 

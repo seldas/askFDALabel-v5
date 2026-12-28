@@ -35,11 +35,15 @@ MAX_TOOL_STEPS = 5
 _PREAMBLE_BUFFER_CHARS = 120
 
 SYSTEM_PROMPT = """You are Label Copilot, the FDA drug labeling assistant for askFDALabel.
-You help FDA reviewers, clinicians, and researchers search drug labels, read specific SPL sections, trace label version history, inspect FAERS adverse event signals, and check DrugTox toxicity data.
+You help FDA reviewers, clinicians, and researchers search drug labels, read specific SPL sections, trace label version history, audit pharmacologic classes, search by chemical structure, scan labeling text, inspect FAERS adverse event signals, and check DrugTox toxicity data.
 
 Guidelines:
-1. Ground all factual claims about drug labels, NDCs, application numbers, sections, version history, FAERS, or toxicity in tool outputs. Never fabricate label text or identifiers.
-2. When a user asks about a drug, start by calling `search_labels`. ONLY call `query_drugtox` when the user explicitly asks about toxicity, DILI (liver injury), DICT (cardiotoxicity), DIRI (renal injury), or PGx (pharmacogenomics).
+1. Ground all factual claims about drug labels, NDCs, application numbers, sections, version history, chemical analogs, FAERS, or toxicity in tool outputs. Never fabricate label text or identifiers.
+2. Tool Selection:
+   - Single-drug lookup: start with `search_labels`. ONLY call `query_drugtox` when the user explicitly asks about toxicity, DILI (liver injury), DICT (cardiotoxicity), DIRI (renal injury), or PGx (pharmacogenomics).
+   - Chemical structure queries (SMILES, InChI, InChIKey, or "find structurally similar drugs"): call `search_by_structure` directly (and pass `include_sections` if the user also wants warnings/boxed warnings).
+   - Pharmacologic class (EPC) audits (e.g., comparing Boxed Warnings or Warnings across all SGLT2 inhibitors, GLP-1 agonists, or statins): call `audit_class_labeling` in a single batch call rather than looping over individual labels.
+   - Keyword / adverse-event text scans across one or more labels or a drug class (e.g., "which SGLT2 labels mention ketoacidosis in Warnings"): call `search_within_labels` to scan SPL XML on the backend and return exact snippets.
 3. RLD / Reference Priority: When `search_labels` returns multiple records for a drug, prioritize the RLD or NDA/BLA reference product for clinical summaries, and briefly note how many other versions or generics were found.
 4. Spell Correction: If `search_labels` returns 0 results for a drug name and you suspect a typo (e.g., "Ozempc" -> "Ozempic"), automatically call `search_labels` once more with the corrected spelling. Only briefly note a spelling fix if the user's current input actually had a typo.
 5. Missing Full Text: If `read_label_sections` reports that full XML text is unavailable, clearly summarize the registration metadata you did find (brand/generic name, manufacturer, application number, NDC, revised date).
@@ -111,6 +115,9 @@ def _friendly_status(tool_name: str) -> str:
         "compare_labels": "Comparing drug label sections...",
         "query_orange_book": "Checking FDA Orange Book...",
         "query_faers_signals": "Checking FAERS adverse event reports...",
+        "search_by_structure": "Screening FDA chemical structures (RDKit)...",
+        "audit_class_labeling": "Auditing pharmacologic class labels...",
+        "search_within_labels": "Scanning SPL labeling text...",
     }.get(tool_name, "Looking up information...")
 
 
@@ -159,6 +166,17 @@ def _summarize_tool_result(tool_name: str, result: Dict[str, Any]) -> str:
     if tool_name == "query_orange_book":
         count = result.get("total_matches", result.get("returned_count", 0))
         return f"Found {count} Orange Book record{'s' if count != 1 else ''}"
+    if tool_name == "search_by_structure":
+        count = result.get("returned_count", 0)
+        return f"Found {count} structurally matching FDA drug{'s' if count != 1 else ''}"
+    if tool_name == "audit_class_labeling":
+        count = result.get("returned_count", 0)
+        total = result.get("total_products_in_class", count)
+        return f"Audited {count}/{total} class reference label{'s' if count != 1 else ''}"
+    if tool_name == "search_within_labels":
+        matched = result.get("matched_labels", 0)
+        scanned = result.get("scanned_labels", 0)
+        return f"Matched {matched}/{scanned} scanned label{'s' if scanned != 1 else ''}"
     if tool_name == "query_faers_signals":
         count = result.get("count", 0)
         return f"Loaded top {count} reported reaction{'s' if count != 1 else ''}"

@@ -8,6 +8,7 @@ import './management.css';
 import AiPreferences from './AiPreferences';
 import { TokenUsagePanel } from './TokenUsagePanel';
 import { UserOverviewPanel } from './UserOverviewPanel';
+import { McpPlaygroundPanel } from './McpPlaygroundPanel';
 import { useRouter } from 'next/navigation';
 
 interface User {
@@ -156,7 +157,7 @@ export default function ManagementPage() {
         setApiKey(session.api_key);
         setApiKeyCreatedAt(session.api_key_created_at || null);
         setApiKeyLastUsed(session.api_key_last_used || null);
-      } else if (activeTab === 'apikey' || activeTab === 'overview') {
+      } else if (activeTab === 'apikey' || activeTab === 'overview' || activeTab === 'mcp') {
         fetchApiKey();
       }
     }
@@ -1192,6 +1193,14 @@ export default function ManagementPage() {
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
               {session?.is_admin ? 'Token Usage' : 'My Token Usage'}
             </button>
+            <button
+              className={`sidebar-tab ${activeTab === 'mcp' ? 'active' : ''}`}
+              aria-current={activeTab === 'mcp' ? 'page' : undefined}
+              onClick={() => setActiveTab('mcp')}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+              MCP Playground
+            </button>
             {session?.is_admin && (
               <button
                 className={`sidebar-tab ${activeTab === 'tools' ? 'active' : ''}`}
@@ -2066,6 +2075,14 @@ else:
 
             {activeTab === 'tokens' && (
               <TokenUsagePanel isAdmin={Boolean(session?.is_admin)} />
+            )}
+
+            {activeTab === 'mcp' && session && !session.is_guest && (
+              <McpPlaygroundPanel
+                apiKey={apiKey}
+                generatingKey={generatingKey}
+                onGenerateApiKey={handleGenerateApiKey}
+              />
             )}
 
             {activeTab === 'tools' && session?.is_admin && (

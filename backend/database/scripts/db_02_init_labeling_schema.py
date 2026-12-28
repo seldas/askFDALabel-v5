@@ -238,6 +238,21 @@ def init_labeling_schema():
             );
             """)
 
+            # 7.5. FDA UNII chemical structures for local RDKit structure search
+            print("Ensuring 'labeling.unii_chem_struct' exists...")
+            cursor.execute("""
+            CREATE TABLE IF NOT EXISTS labeling.unii_chem_struct (
+                unii TEXT PRIMARY KEY,
+                preferred_term TEXT,
+                smiles TEXT NOT NULL,
+                inchikey TEXT,
+                mf TEXT,
+                substance_type TEXT,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            """)
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_unii_chem_struct_inchikey ON labeling.unii_chem_struct(inchikey);")
+
             # 8. Indexes for the query builder
             create_query_indexes(cursor)
 

@@ -5,9 +5,19 @@ import logging
 import time
 from typing import Any, Dict, List, Optional, Tuple
 from flask import Blueprint, Response, jsonify, request
+from flask_login import current_user
 
 from api_service.blueprint import _extract_api_user
 from dashboard.services.feature_gates import is_allowed
+from search.mcp_protocol_extras import (
+    MCP_SERVER_INSTRUCTIONS,
+    get_prompt,
+    get_tool_annotations,
+    list_prompts,
+    list_resource_templates,
+    list_resources,
+    read_resource,
+)
 from search.mcp_tools import DEFAULT_REGISTRY
 
 mcp_bp = Blueprint("mcp", __name__)
@@ -18,7 +28,7 @@ SUPPORTED_PROTOCOL_VERSIONS = (
     "2025-03-26",
     "2024-11-05",
 )
-DEFAULT_PROTOCOL_VERSION = "2025-03-26"
+DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 
 
 def _jsonrpc_result(req_id: Any, result: Dict[str, Any]) -> Dict[str, Any]:
@@ -55,8 +65,13 @@ def _handle_single_message(msg: Any, user: Any) -> Tuple[Optional[Dict[str, Any]
                 req_id,
                 {
                     "protocolVersion": proto,
-                    "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": "askFDALabel", "version": "1.0.0"},
+                    "capabilities": {
+                        "tools": {"listChanged": False},
+                        "prompts": {"listChanged": False},
+                        "resources": {"subscribe": False, "listChanged": False},
+                    },
+                    "serverInfo": {"name": "askFDALabel", "version": "2.0.0"},
+                    "instructions": MCP_SERVER_INSTRUCTIONS,
                 },
             ),
             200,
@@ -71,6 +86,7 @@ def _handle_single_message(msg: Any, user: Any) -> Tuple[Optional[Dict[str, Any]
                 "name": tool.name,
                 "description": tool.description,
                 "inputSchema": tool.input_schema,
+                "annotations": get_tool_annotations(tool.name),
             }
             for tool in DEFAULT_REGISTRY.available_tools(user)
         ]
@@ -95,21 +111,45 @@ def _handle_single_message(msg: Any, user: Any) -> Tuple[Optional[Dict[str, Any]
             is_error,
             elapsed_ms,
         )
-        return (
-            _jsonrpc_result(
-                req_id,
+        result_payload: Dict[str, Any] = {
+            "content": [
                 {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": json.dumps(output, ensure_ascii=False, indent=2, default=str),
-                        }
-                    ],
-                    "isError": is_error,
-                },
-            ),
-            200,
-        )
+                    "type": "text",
+                    "text": json.dumps(output, ensure_ascii=False, indent=2, default=str),
+                }
+            ],
+            "isError": is_error,
+        }
+        if isinstance(output, dict):
+            result_payload["structuredContent"] = json.loads(
+                json.dumps(output, ensure_ascii=False, default=str)
+            )
+        return _jsonrpc_result(req_id, result_payload), 200
+
+    if method == "prompts/list":
+        return _jsonrpc_result(req_id, {"prompts": list_prompts()}), 200
+
+    if method == "prompts/get":
+        if not isinstance(params, dict) or not params.get("name"):
+            return _jsonrpc_error(req_id, -32602, "Missing required parameter: name."), 200
+        prompt_result, err = get_prompt(str(params["name"]), params.get("arguments"))
+        if err:
+            return _jsonrpc_error(req_id, -32602, err), 200
+        return _jsonrpc_result(req_id, prompt_result), 200
+
+    if method == "resources/list":
+        return _jsonrpc_result(req_id, {"resources": list_resources()}), 200
+
+    if method == "resources/templates/list":
+        return _jsonrpc_result(req_id, {"resourceTemplates": list_resource_templates()}), 200
+
+    if method == "resources/read":
+        if not isinstance(params, dict) or not params.get("uri"):
+            return _jsonrpc_error(req_id, -32602, "Missing required parameter: uri."), 200
+        res_result, err = read_resource(str(params["uri"]), user)
+        if err:
+            return _jsonrpc_error(req_id, -32002, err), 200
+        return _jsonrpc_result(req_id, res_result), 200
 
     return _jsonrpc_error(req_id, -32601, f"Method not found: {method}"), 200
 
@@ -123,33 +163,47 @@ def mcp_endpoint():
             return Response(status=405)
         return jsonify({
             "name": "askFDALabel MCP",
+            "version": "2.0.0",
+            "protocolVersion": DEFAULT_PROTOCOL_VERSION,
+            "capabilities": ["tools", "prompts", "resources"],
             "transport": "streamable-http",
             "status": "ok",
         }), 200
 
+    proto_header = _negotiate_protocol_version(request.headers.get("MCP-Protocol-Version"))
+
+    def _with_proto(resp_obj, status_code: int = 200):
+        response = jsonify(resp_obj) if not isinstance(resp_obj, Response) else resp_obj
+        response.status_code = status_code
+        response.headers["MCP-Protocol-Version"] = proto_header
+        return response
+
     user = _extract_api_user()
+    if user is None and getattr(current_user, "is_authenticated", False):
+        if not getattr(current_user, "is_guest", False) and (getattr(current_user, "username", "") or "").lower() != "guest":
+            user = current_user
     if user is None:
-        return jsonify(_jsonrpc_error(None, -32001, "Unauthorized: valid API key required.")), 401
+        return _with_proto(_jsonrpc_error(None, -32001, "Unauthorized: valid API key or active login session required."), 401)
     if not is_allowed(user, "labelchat"):
-        return jsonify(_jsonrpc_error(None, -32003, "Forbidden: labelchat access is required.")), 403
+        return _with_proto(_jsonrpc_error(None, -32003, "Forbidden: labelchat access is required."), 403)
 
     payload = request.get_json(silent=True)
     if payload is None:
-        return jsonify(_jsonrpc_error(None, -32700, "Parse error: expected JSON body.")), 400
+        return _with_proto(_jsonrpc_error(None, -32700, "Parse error: expected JSON body."), 400)
 
     if isinstance(payload, list):
         if not payload:
-            return jsonify(_jsonrpc_error(None, -32600, "Invalid empty batch request.")), 400
+            return _with_proto(_jsonrpc_error(None, -32600, "Invalid empty batch request."), 400)
         responses: List[Dict[str, Any]] = []
         for item in payload:
             resp, _ = _handle_single_message(item, user)
             if resp is not None:
                 responses.append(resp)
         if not responses:
-            return Response(status=202)
-        return jsonify(responses), 200
+            return _with_proto(Response(status=202), 202)
+        return _with_proto(responses, 200)
 
     resp, status = _handle_single_message(payload, user)
     if resp is None:
-        return Response(status=status)
-    return jsonify(resp), status
+        return _with_proto(Response(status=status), status)
+    return _with_proto(resp, status)
