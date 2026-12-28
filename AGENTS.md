@@ -1,208 +1,148 @@
 # AGENTS.md
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+Operational and architectural guide for AI coding agents working in **AskFDALabel v5**.
+
+> **Fastest Orientation:** Read [documents/AI_CODEBASE_MAP.md](documents/AI_CODEBASE_MAP.md) first for a single-file task-to-file jump table across all backend blueprints, dashboard API modules, frontend pages, and database scripts.
 
 ## Prerequisite: `.env` must exist
 
-`backend/dashboard/config.py` raises `ValueError` at **import time** if `DATABASE_URL` (or the `PG_*` parts) is unset. Nothing in the backend imports without a repo-root `.env` — not the app, not Celery, not the `backend/database/scripts/*` utilities. Copy `.env.template.txt` to `.env` first.
+`backend/dashboard/config.py` raises `ValueError` at **import time** if `DATABASE_URL` (or the `PG_*` parts) is unset. Nothing in the backend imports without a repo-root `.env` — not the app, not Celery, not `backend/database/scripts/*`. Copy `.env.template.txt` to `.env` first.
 
-All backend entry points load the `.env` from the **repo root** (`Path(__file__).parents[N] / '.env'`), never from CWD.
+All backend entry points load `.env` from the **repo root** (`Path(__file__).parents[N] / '.env'`), never from CWD.
 
 ## Commands
 
 ### Server execution (Two official methods)
 
-The server should be started in one of two standardized ways:
-
 #### Method 1: `start_server.py` orchestrator (Recommended)
-`start_server.py` generates `docker-compose.yml` on the fly from `.env` and then shells out to `docker compose`.
+`start_server.py` generates `docker-compose.yml` from `.env` and invokes `docker compose`:
 
 ```bash
-python start_server.py --mode dev    # Hot reload (HMR), ports 8841 (web) + 8842 (api)
-python start_server.py --mode prod   # Production build, nginx on :80 / :443
+python start_server.py --mode dev          # Hot reload (HMR), ports 8841 (web) + 8842 (api)
+python start_server.py --mode prod         # Production build, nginx on :80 / :443
 python start_server.py --mode dev --down   # Stop and clean up containers
-python start_server.py --mode dev --dry-run   # Write docker-compose.yml only
+python start_server.py --mode dev --dry-run # Write docker-compose.yml only
 ```
 
-Other flags: `--efficient` (lower pool/worker limits), `--local-db true|false` (overrides `LOCAL-PG`), `--build`, `--rapid` (implies prod, no nginx, remote DB).
+Other flags: `--efficient`, `--local-db true|false`, `--build`, `--rapid`.
 
 #### Method 2: Standard Docker Compose
-Once `docker-compose.yml` has been generated:
-
 ```bash
-docker compose up -d       # Start all services
-docker compose down        # Stop all services
-docker compose logs -f     # Follow container logs
+docker compose up -d
+docker compose down
+docker compose logs -f
 ```
 
-Backend health check: `http://localhost:8842/health`.
+Backend health check: `http://localhost:8842/health`. MCP endpoint info: `http://localhost:8842/api/mcp`.
 
 ### Celery (required for admin/import tasks)
 
-Run from **`backend/`**, not the repo root:
+Run from **`backend/`**, not the repo root (there is no `backend/__init__.py`):
 
 ```bash
-cd backend && celery -A celery_app.celery worker --loglevel=info --pool=solo   # Windows
+cd backend && celery -A celery_app.celery worker --loglevel=info          # Mac/Linux
+cd backend && celery -A celery_app.celery worker --loglevel=info --pool=solo  # Windows
 ```
-
-Drop `--pool=solo` on Mac/Linux. The README documents `celery -A backend.celery_app.celery` from the root; that module path does not work, because `backend/celery_app.py` does `from app import create_unified_app` and there is no `backend/__init__.py`.
 
 ### Database initialization
 
-Numbered, idempotent, run from the repo root with the venv active:
+Numbered, idempotent scripts run from the repo root:
 
 ```bash
-python backend/database/scripts/db_02_init_labeling_schema.py   # labeling tables + pg_trgm indexes
+python backend/database/scripts/db_02_init_labeling_schema.py   # labeling tables + pg_trgm indexes + unii_chem_struct
 python backend/database/scripts/db_03_init_public_schema.py
 python backend/database/scripts/db_04_import_orange_book.py     # RLD/RS identification
 python backend/database/scripts/db_05_import_epc_indexing.py    # Deep Dive pharmacologic class
 python backend/database/scripts/db_06_create_admin.py
 python backend/database/scripts/db_07_import_labels.py --force --skip-unpack
 python backend/database/scripts/db_11_import_dili_reference.py   # DILI Rule-of-Two reference set
+python backend/database/scripts/db_14_import_unii_structures.py  # FDA UNII SMILES for local RDKit search
 ```
 
-`db_08_import_archive_labels.py` handles archived SPL sets. `db_12_drop_fulltext_search.py` is the one-way migration that removed full-text search from an existing database — run it once on any environment imported before that change.
+Also available: `db_08_import_archive_labels.py`, `db_12_drop_fulltext_search.py` (one-way migration), `db_13_repair_spl_versions.py`.
 
-### Testing and linting — there is none
+### Verification & linting
 
-No pytest, no jest/vitest, no test config anywhere in `backend/` or `frontend/`. **There is no automated test suite in this repo.** Verify changes by exercising the running app.
-
-`npm run lint` runs `tsc --noEmit` to verify TypeScript types across the frontend.
+There is no automated test suite (`pytest`/`jest`/`vitest`) in this repo. Verify changes by:
+- **Backend:** `python3 -m py_compile <files>` and exercising routes/logic inside `fdalabel-v3-backend` (`docker exec fdalabel-v3-backend python -c "..."`).
+- **Frontend:** `cd frontend && npm run lint` (or `docker exec fdalabel-v3-frontend npm run lint`), which runs `tsc --noEmit`.
 
 ## Architecture
 
-### One Flask app, assembled from a factory plus blueprints
+### One Flask app assembled from a factory + blueprints
 
-`backend/app.py::create_unified_app()` calls `dashboard.create_app()` to build the base Flask app (extensions, auth, `/api/dashboard/*` routes), then bolts the module blueprints onto it:
+`backend/app.py::create_unified_app()` calls `dashboard.create_app()` (base app, extensions, auth, SAML, `/api/dashboard/*`), then registers all feature blueprints:
 
-| Prefix | Source |
-|---|---|
-| `/api/dashboard`, `/api/dashboard/{auth,admin}` | `backend/dashboard/routes/` |
-| `/api/search` | `backend/search/blueprint.py` |
-| `/api/drugtox` | `backend/drugtox/blueprint.py` |
-| `/api/labelcomp` | `backend/labelcomp/blueprint.py` |
-| `/api/device` | `backend/device/blueprint.py` |
-| `/api/localquery` | `backend/localquery/blueprint.py` |
+| Prefix | Source | Purpose |
+|---|---|---|
+| `/api/dashboard` | `backend/dashboard/routes/api/` (12 domain modules) + `main.py` | Core workspace, history, MedDRA/FAERS, AE reports, toxicity, PV profile, tasks, admin settings |
+| `/api/dashboard/auth` | `backend/dashboard/routes/auth.py` + `saml.py` | Session auth, API key lifecycle, SAML SSO |
+| `/api/dashboard/admin` | `backend/dashboard/routes/admin.py` | Users, admin API keys, feature gates, token usage, DB maintenance |
+| `/api/dashboard/ro2` | `backend/dashboard/routes/ro2.py` | DILI Rule-of-Two endpoints |
+| `/api/search` | `backend/search/blueprint.py` + `agent_loop.py` | Label Copilot agent loop & DB-first search/chat |
+| `/api/mcp` | `backend/search/mcp_server.py` | Streamable HTTP MCP v2.0 server (tools, prompts, resources) |
+| `/api/v1` | `backend/api_service/blueprint.py` | Public/API-key REST v1 labeling & PV profile service |
+| `/api/chemsearch` | `backend/chemsearch/blueprint.py` | RDKit structure search (Oracle + PostgreSQL `unii_chem_struct` fallback) |
+| `/api/drugtox` | `backend/drugtox/blueprint.py` | DrugTox intelligence endpoints |
+| `/api/labelcomp` | `backend/labelcomp/blueprint.py` | Side-by-side & version label comparison |
+| `/api/labelquery` | `backend/labelquery/blueprint.py` | Criteria query builder & Oracle/PG compiler |
+| `/api/localquery` | `backend/localquery/blueprint.py` | Local PostgreSQL query workspace |
+| `/api/device` | `backend/device/blueprint.py` | openFDA 510(k), PMA, recalls, MAUDE |
+| `/api/image-analysis` | `backend/dashboard/routes/image_analysis.py` | Legacy image analysis |
+| `/api/image-review` | `backend/image_review/blueprint.py` | Labeling Visual Review (artwork diff & consistency) |
+| `/api/webtest` | `backend/webtest/blueprint.py` | WebTest regression runner |
 
-`backend/dashboard/routes/api.py` is ~3000 lines and holds most dashboard endpoints.
+### Backend imports are rooted at `backend/`
 
-### Backend imports are rooted at `backend/`, not the repo root
+Modules import bare without a `backend.` prefix (`from dashboard.config import Config`, `from database import db`, `from search.mcp_tools import ...`). There is no `backend/__init__.py`. Always run Python with `backend/` as CWD or `PYTHONPATH=backend`.
 
-Modules import as `from dashboard.config import Config`, `from database import db`, `from celery_app import ...` — bare, with no `backend.` prefix, and `backend/__init__.py` does not exist. Anything invoking backend code must have `backend/` as CWD or on `PYTHONPATH` (as configured in the container runtime and `start_server.py`). Keep new imports in this style.
+### Frontend path-prefix handling (`FetchPrefix.tsx`)
 
-### Path-prefix handling is the trickiest part of the frontend
+The app serves under a base path (`/fdalabel-v3`) with the API under `/fdalabel-v3_api`:
+- `frontend/next.config.ts` — sets `basePath`/`assetPrefix` from `NEXT_PUBLIC_APP_BASE` and rewrites `/api/:path*` + `${API_BASE}/api/:path*` to Flask.
+- `frontend/app/utils/appPaths.ts` — exports `APP_BASE`, `API_BASE`, `DASHBOARD_BASE`, `withAppBase()`, `withApiBase()`.
+- `frontend/app/FetchPrefix.tsx` — globally monkey-patches `window.fetch` / `window.open` and rewrites DOM `href`/`src`/`srcset`.
 
-The app is served under a base path (`/fdalabel-v3`) with the API under a separate one (`/fdalabel-v3_api`), both behind nginx in production. Three pieces cooperate:
-
-- `frontend/next.config.ts` — sets `basePath`/`assetPrefix` from `NEXT_PUBLIC_APP_BASE`, and rewrites `/api/:path*` **and** `${API_BASE}/api/:path*` to the Flask origin with `basePath: false`.
-- `frontend/app/utils/appPaths.ts` — exports `APP_BASE`/`API_BASE`/`DASHBOARD_BASE` and the `withAppBase()` / `withApiBase()` helpers.
-- `frontend/app/FetchPrefix.tsx` — mounted globally, it **monkey-patches `window.fetch` and `window.open`** and runs a `MutationObserver` that rewrites `<a href>`, `src`, and `srcset` across the DOM.
-
-Consequence: write plain paths like `/api/dashboard/foo` in component code and the prefix is injected at runtime. Do not hand-prefix, or you get `/fdalabel-v3_api/fdalabel-v3_api/...` (the helpers guard against double-prefixing, but only for the exact base string). Module routes listed in `DASHBOARD_PREFIXES` get `DASHBOARD_BASE`; `/api/*` gets `API_BASE`.
+**Rule:** Write plain paths like `/api/dashboard/foo` in component code. Never hand-prefix with `withApiBase()` or `withAppBase()` on `fetch()` calls or registry `href`s.
 
 ### Two PostgreSQL schemas in one database
 
-- **`labeling`** — SPL content. `sum_spl` (label metadata, model `DrugLabel`), `active_ingredients_map`, `epc_map`, `substance_indexing`, `processed_zips`, `query_options_cache`. There is **no label-text search**: `spl_sections`, its generated `search_vector TSVECTOR`, and `sum_spl.full_search_vector` were all dropped to keep the database small at 700k-label scale. Label bodies are read from the SPL XML on disk via `sum_spl.local_path`. Criteria queries are served by `pg_trgm` GIN indexes over the name and category columns.
-- **`public`** — everything application-side: users, projects, favorites, annotations, MedDRA hierarchy, PGx, DrugTox, Orange Book, `system_tasks`, examine prompts.
+- **`labeling`** — SPL metadata & structure tables: `sum_spl` (`DrugLabel`), `active_ingredients_map`, `epc_map`, `substance_indexing`, `processed_zips`, `query_options_cache`, `unii_chem_struct`. There is **no DB full-text search** (`spl_sections` and TSVECTOR columns were dropped); label bodies are read from SPL XML on disk via `sum_spl.local_path`.
+- **`public`** — application tables: users, projects, favorites, annotations, MedDRA hierarchy, PGx, DrugTox, Orange Book, `system_tasks`, `feature_gates`, `token_usage`, `examine_prompts`, PV profiles.
 
-All models live in one file, `backend/database/models.py`; `labeling` ones are marked with `__table_args__ = {'schema': 'labeling'}`.
+All SQLAlchemy models live in `backend/database/models.py`. `labeling` tables are created via raw DDL in `db_02_init_labeling_schema.py`; `public` tables are created by `db.create_all()` on startup inside `create_app()`.
 
-Schema management is split and slightly unusual: Flask-Migrate is initialized but the `labeling` schema is created by raw DDL in `db_02_init_labeling_schema.py`, while `public` comes from `db.create_all()` — which runs on **every app startup** inside `create_app()`, alongside idempotent `migrate_projects()`, `seed_examine_prompts()`, and `check_meddra_data()`. Adding a model to `models.py` is usually enough for it to appear; adding a `labeling` table means editing the DDL script.
+### Label Copilot & MCP Server (`backend/search/`)
 
-### Long-running work goes through SystemTask + Celery
+- `agent_loop.py` — Label Copilot tool-calling loop reusing `DEFAULT_REGISTRY` tools.
+- `mcp_server.py` — Streamable HTTP MCP v2.0 (`2025-06-18`) endpoint at `/api/mcp` with `tools/*`, `prompts/*`, `resources/*`.
+- `mcp_tools.py` & `mcp_advanced_tools.py` — Core and advanced tools (`search_by_structure`, `audit_class_labeling`, `search_within_labels` with ReDoS & timeout guards).
+- `mcp_protocol_extras.py` — Server instructions, tool annotations, regulatory workflow prompts, and `fdalabel://` resources.
 
-`TaskService.create_task()` writes a `SystemTask` row, then `start_background_task()` dispatches the generic Celery task `execute_generic_task`, which re-imports the target by `(module_name, function_name)` and calls it with the `task_id` first. Workers update progress back onto the same row; the frontend polls it. Task bodies live in `backend/admin/tasks/` (`import_labels`, `import_meddra`, `import_drugtox`, `import_orangebook`, `generate_drugtox`) and must be importable by dotted module path from `backend/`.
+### Long-running work: `SystemTask` + Celery
 
-### AI provider routing
+`TaskService.create_task()` writes a `SystemTask` row and dispatches `execute_generic_task`, which imports `(module_name, function_name)` from `backend/admin/tasks/` and passes `task_id` first.
 
-`AIClientFactory.get_client()` in `backend/dashboard/services/ai_handler.py` picks a provider per request from a global setting, overridable per user via `user.ai_provider` and a JSON `user.ai_settings` blob. Supported: `gemini` (google-genai), `elsa` (internal FDA), and OpenAI-compatible endpoints (`llama`, `vllm`, `ollama`, `customized`). Every call funnels through `_record_usage()` into the `TokenUsage` table.
+### AI provider routing & runtime settings
 
-`_check_is_internal()` probes `fdalabel.fda.gov` with a 1.5s HEAD request and caches the result in a module-level global — it decides whether internal-only features light up, and it is per-process sticky.
+- `AIClientFactory.get_client()` (`backend/dashboard/services/ai_handler.py`) routes per request (`gemini`, `elsa`, OpenAI-compatible `llama`/`vllm`/`ollama`/`customized`) and records every call to `TokenUsage`.
+- `EnvService` (`backend/dashboard/services/env_service.py`) stores runtime DB/Oracle/LLM overrides at `ENV_SETTINGS_PATH` (defaulting to `/data/config/env_settings.json` in Docker or `<repo_root>/data/config/env_settings.json` locally), writes atomically with `0600` permissions, and redacts secret fields before logging. `ai_model_provider` is always overridden by `DEFAULT_AI_MODEL`.
+- `Config` rewrites `@db:` → `@localhost:` in `DATABASE_URL` when `/.dockerenv` is absent.
 
-### Global runtime settings read a Docker-only path
+### Security invariants
 
-`EnvService` (`backend/dashboard/services/env_service.py`) reads `/data/config/env_settings.json` — a hardcoded absolute path that only exists inside the container. On Windows/macOS local dev it silently falls back to `DEFAULT_CONFIG`, so `labeling_source`, `postgres_db`, and the external-PG overrides are effectively fixed locally. `ai_model_provider` is always forced from the `DEFAULT_AI_MODEL` env var regardless of file contents.
+- **CORS (`backend/app.py`):** Never combine `origins='*'` with `supports_credentials=True`. Credentials are enabled only for explicit `CORS_ORIGINS` allowlists.
+- **API Keys (`backend/api_service/blueprint.py`):** `_extract_user_by_api_key()` never falls back to browser cookies when an explicit invalid/inactive API key is presented. `/api/mcp` rejects `?api_key=` query params, blocks `guest`, enforces same-origin CSRF checks on cookie sessions, caps batch size (`MCP_MAX_BATCH_SIZE`), and applies `@rate_limit(config_key='RATELIMIT_MCP')`.
+- **Feature Gates (`backend/dashboard/services/feature_gates.py`):** Always enforced in three places (`guards.py`, `RequireFeature.tsx`, `platform/registry.ts`). **Never cache gates across requests** (memoize on `flask.g` only).
 
-`Config` also rewrites `@db:` → `@localhost:` in `DATABASE_URL` whenever `/.dockerenv` is absent, so the same `.env` works in and out of Docker.
+### Tool catalog & label XML resolution
 
-### Search is DB-first routing, not a pipeline
+- **One tool catalog:** Add UI tools solely in `frontend/app/platform/registry.ts` (URL builders in `platform/context.ts`, availability filtering in `ToolLauncher.tsx`).
+- **SPL XML cascade (`FDALabelDBService.resolve_spl_xml`):** Local file via `sum_spl.local_path` (`.zip` → `data/spl_storage`, else `data/spl_storage_archived`) → sibling row for same `set_id` → Oracle `druglabel.spl.spl_xml` (`force_local=True` stops before Oracle). No DailyMed fallback; return 404 with `fda_client.label_not_found_payload()`.
 
-The agentic/semantic pipeline (`semantic_core/`, `/api/search/search_agentic_stream`) was
-removed along with full-text search. What remains in `backend/search/blueprint.py` is a
-much smaller decision tree: `_classify_query()` labels the input `uuid` | `ndc` | `appnum` |
-`keyword` | `general`, and `/api/search/db_search` routes it down one of four paths — DB
-multi-result, DB single-result (XML read from disk, then AI-summarised), AI fallback, or
-straight-to-chat for a general question. `/api/search/chat` and `/refine_chat` handle the
-conversational side. There is no controller, no shared state object, and no agent registry.
+## Repo & AI-Readability Conventions
 
-### One tool catalog: `frontend/app/platform/registry.ts`
-
-Every place that offers a tool — the header nav, the `/tools` directory, the dashboard
-selection bar, and the label workspace's Toolbox tab — renders from `TOOLS` in
-`platform/registry.ts`. A `ToolDef` carries its own `href(ctx)` builder, the `contexts` it can
-launch from, optional deployment `requires`, an optional `featureKey`, and the presentation
-hints (`accent`, `pattern`) the toolbox derives its card treatment from. **Adding a tool is one
-registry entry** — nothing downstream enumerates tools by hand.
-
-Route strings come from `platform/context.ts`, which is the only module that knows the URL
-contract. Its builders return **base-path-relative** routes; `FetchPrefix.tsx` adds the prefix at
-runtime, so never wrap a registry href in `withAppBase()`.
-
-Filtering runs in `ToolLauncher.tsx::isToolAvailable`, in this order: `enabled` → `featureKey`
-permission → context kind → `applies(ctx)` → deployment `requires`. `applies` is for
-availability that depends on the *context* rather than the deployment or the account — the FDA
-Application Profile uses it, since not every label has an application number.
-
-### Feature gates and account roles
-
-`User.role` is one of `user` | `developer` | `admin` (`ROLES` in `backend/database/models.py`);
-`is_admin` is kept in sync with the role. The shared `guest` account holds the `user` role but
-is excluded separately, because it must not touch anything storing per-account state.
-
-Access rules are **data, not code**. `backend/dashboard/services/feature_gates.py` holds
-`FEATURE_CATALOG` (the code half — key, blurb, where it is enforced, and the defaults that
-reproduce the previously hardcoded behaviour) and resolves it against `FeatureGate` rows (the
-data half — only `min_role` and `allow_guest`). Rows are seeded from the catalog on startup
-via `seed_feature_gate_rows()`; admins change them at runtime from the management panel
-(`/api/dashboard/admin/feature_gates`). Adding a feature is a catalog entry, never a migration.
-
-Enforcement is in three places and all three must agree:
-
-- `backend/dashboard/routes/guards.py` — `feature_before_request('key')` on a whole blueprint
-  (`search`/labelchat, `localquery`) or `@require_feature('key')` per route
-  (`query_history`, `preferences`). Apply the decorator *below* `@login_required`.
-- `frontend/app/components/RequireFeature.tsx` — page-level gate reading the session's
-  `permissions` map, rendering `AccessRestricted.tsx` instead of an app shell that 403s.
-- The frontend tool registry, which hides ungranted tools from navigation.
-
-**Never cache a gate across requests.** The panel's whole point is that a change applies without
-a restart, and the app runs multiple processes — a module-level cache (the pattern
-`_check_is_internal` uses) would strand every process but the writer. Gates are read per request
-and memoised only on `flask.g`.
-
-### Label source resolution
-
-SPL XML resolution follows one fixed cascade in
-`FDALabelDBService.resolve_spl_xml()`, the same in every deployment: the local
-file named by `labeling.sum_spl.local_path` (extension picks the directory —
-`.zip` → `data/spl_storage`, otherwise `data/spl_storage_archived`), then a
-sibling row for the same `set_id`, then Oracle `druglabel.spl.spl_xml`.
-`force_local=True` stops before Oracle. It returns `(xml, source)` so callers
-can see which step answered and whether a different version was substituted.
-
-**There is no DailyMed fallback**, and no `LABEL_DB` switch. DailyMed fetched by
-`set_id` only, so a version-pinned request silently got the current labeling, and
-a broken storage path looked like a working app that needed internet. A labeling
-this deployment cannot serve is an expected outcome, not a server error: routes
-should return 404 with `fda_client.label_not_found_payload()`, which carries
-links to DailyMed and public FDALabel. Only the label view does this today.
-
-Which Postgres and whether Oracle is reachable are runtime settings —
-`EnvService`'s `labeling_source` and the admin Oracle panel — not env constants.
-
-## Repo conventions
-
-- `documents/` is the master documentation hub for architecture, feature modules, and operations.
-- `data/` is gitignored. SPL storage, uploads, and downloads under it are local-only and not in version control.
-- Frontend module pages under `frontend/app/{dashboard,search,drugtox,labelcomp,device,localquery,management}/` mirror the backend blueprint names one-to-one.
-- Legacy vanilla-JS bundles (`chat.js`, `faers.js`, `ui.js`, `annotations.js`, `xlsx.full.min.js`, etc.) have been completely removed and migrated to type-safe React/TSX components and npm libraries (`chart.js`, `xlsx`, `react-markdown`).
+- **Keep modules concise (target ≤ 500 lines per file):** Split large route files into blueprint subpackages (see `backend/dashboard/routes/api/`) and large React pages into panel components + hooks (see `frontend/app/management/`).
+- **`documents/` is the master docs hub** — keep [documents/AI_CODEBASE_MAP.md](documents/AI_CODEBASE_MAP.md) updated when adding new blueprints, pages, or database scripts.
+- **`data/` is gitignored** (local SPL storage, uploads, downloads).
+- **No legacy vanilla-JS bundles:** All frontend code is TypeScript/React (`frontend/app/`).

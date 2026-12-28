@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-The platform provides a single standardized orchestration CLI: [`start_server.py`](file:///d:/Coding/askFDALabel_v5/start_server.py). 
+The platform provides a single standardized orchestration CLI: [`start_server.py`](../../start_server.py). 
 
 This script inspects `.env`, resolves deployment topologies, generates `docker-compose.yml` on the fly, and manages the container lifecycle.
 
