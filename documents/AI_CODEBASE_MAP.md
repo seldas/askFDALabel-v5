@@ -61,7 +61,7 @@ All modules share `api_bp` mounted at `/api/dashboard` (registered via `api/__in
 | `backend/labelquery/` | `/api/labelquery` | `blueprint.py`, `oracle_compiler.py` (13-criteria query builder) |
 | `backend/localquery/` | `/api/localquery` | `blueprint.py` (local PG query workspace) |
 | `backend/device/` | `/api/device` | `blueprint.py`, `services/` (openFDA 510(k), PMA, recalls, MAUDE) |
-| `backend/image_review/` | `/api/image-review` | `blueprint.py` (labeling visual review & consistency checks) |
+| `backend/image_review/` & `dashboard/routes/image_analysis.py` | `/api/image-review`, `/api/image-analysis` | Visual review (`blueprint.py`) + active image proxy/read/process endpoints (`image_analysis.py`) |
 | `backend/webtest/` | `/api/webtest` | `blueprint.py` (automated regression validation against FDA endpoints) |
 | `backend/admin/tasks/` | *(Celery workers)* | `import_labels`, `import_meddra`, `import_drugtox`, `import_orangebook`, `generate_drugtox` |
 
@@ -74,7 +74,9 @@ All modules share `api_bp` mounted at `/api/dashboard` (registered via `api/__in
 |---|---|
 | `dashboard/` | Main workspace: results table, label viewer (`label/`), history (`history/`, `history_by_appr_num/`), AE reports (`ae-report/`), query history |
 | `search/` | Label Copilot chat & DB-first discovery |
-| `querybuilder/` & `labelquery/` & `localquery/` | Structured criteria query builder & local PG query workspace |
+| `querybuilder/` *(shared components, no `page.tsx`)* | Shared criteria builder UI components used by `labelquery/` and `localquery/` |
+| `labelquery/` & `localquery/` | Structured criteria query workspace (Oracle/general vs local PostgreSQL) |
+| `admin_login/` *(alias: `admin-login/`)* | Admin login page (`admin-login/` is a URL-compatibility re-export shim) |
 | `labelcomp/` | Side-by-side label comparison |
 | `drugtox/` | Toxicology intelligence (`drugtox/[setId]`) |
 | `chemsearch/` | Chemical structure search (SMILES / InChI / Ketcher) |

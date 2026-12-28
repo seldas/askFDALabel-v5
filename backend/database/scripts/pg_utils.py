@@ -9,7 +9,7 @@ from pathlib import Path
 current_dir = Path(__file__).resolve().parent
 env_path = None
 for parent in [current_dir] + list(current_dir.parents):
-    if (parent / '.env').exists() or (parent / '.env.template.txt').exists():
+    if (parent / '.env').exists() or (parent / '.env.template').exists():
         env_path = parent / '.env'
         break
 if not env_path:

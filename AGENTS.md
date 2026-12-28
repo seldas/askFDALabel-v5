@@ -6,7 +6,7 @@ Operational and architectural guide for AI coding agents working in **AskFDALabe
 
 ## Prerequisite: `.env` must exist
 
-`backend/dashboard/config.py` raises `ValueError` at **import time** if `DATABASE_URL` (or the `PG_*` parts) is unset. Nothing in the backend imports without a repo-root `.env` — not the app, not Celery, not `backend/database/scripts/*`. Copy `.env.template.txt` to `.env` first.
+`backend/dashboard/config.py` raises `ValueError` at **import time** if `DATABASE_URL` (or the `PG_*` parts) is unset. Nothing in the backend imports without a repo-root `.env` — not the app, not Celery, not `backend/database/scripts/*`. Copy `.env.template` to `.env` first.
 
 All backend entry points load `.env` from the **repo root** (`Path(__file__).parents[N] / '.env'`), never from CWD.
 
@@ -92,8 +92,8 @@ There is no automated test suite (`pytest`/`jest`/`vitest`) in this repo. Verify
 | `/api/labelquery` | `backend/labelquery/blueprint.py` | Criteria query builder & Oracle/PG compiler |
 | `/api/localquery` | `backend/localquery/blueprint.py` | Local PostgreSQL query workspace |
 | `/api/device` | `backend/device/blueprint.py` | openFDA 510(k), PMA, recalls, MAUDE |
-| `/api/image-analysis` | `backend/dashboard/routes/image_analysis.py` | Legacy image analysis |
-| `/api/image-review` | `backend/image_review/blueprint.py` | Labeling Visual Review (artwork diff & consistency) |
+| `/api/image-analysis` | `backend/dashboard/routes/image_analysis.py` | Active SPL image proxy, OCR/read & processing endpoints (used by `image-review`) |
+| `/api/image-review` | `backend/image_review/blueprint.py` | Labeling Visual Review (artwork diff & consistency; shares media helpers with `image_analysis`) |
 | `/api/webtest` | `backend/webtest/blueprint.py` | WebTest regression runner |
 
 ### Backend imports are rooted at `backend/`
@@ -156,5 +156,6 @@ All SQLAlchemy models live in `backend/database/models.py`. `labeling` tables ar
   - `verify-and-deploy` — Pre-commit checks, container restarts, and health verification
   - `update_db` — Downloading & importing public FDA datasets (Orange Book, EPC, DailyMed SPL, UNII)
 - **`documents/` is the master docs hub** — keep [documents/AI_CODEBASE_MAP.md](documents/AI_CODEBASE_MAP.md) updated when adding new blueprints, pages, or database scripts.
-- **`data/` is gitignored** (local SPL storage, uploads, downloads).
+- **`data/` and repo-root `database/` are gitignored:** `data/` holds local SPL storage, uploads, and downloads; repo-root `database/pgdata` is the local Docker PostgreSQL volume (distinct from `backend/database/` which contains SQLAlchemy models & DB scripts).
+- **Intentional `v3` identifiers:** AskFDALabel v5 intentionally keeps `/fdalabel-v3`, `/fdalabel-v3_api`, `fdalabel-v3-*` container names, and `start_fdalabelv3.sh` for backwards compatibility with production proxies and bookmarks — do not rename them.
 - **No legacy vanilla-JS bundles:** All frontend code is TypeScript/React (`frontend/app/`).

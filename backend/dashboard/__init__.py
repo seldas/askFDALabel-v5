@@ -228,8 +228,8 @@ def check_meddra_data():
             print("\n" + "!"*60)
             print("WARNING: MedDRA dictionary data is not populated in the database.")
             print("FAERS analysis features will have limited details (N/A for SOC/HLT).")
-            print("To fix this, please run:")
-            print("    python test/populate_meddra.py")
+            print("To fix this, upload meddra.zip and run the MedDRA import from:")
+            print("    System Management -> Database Maintenance (backend/admin/tasks/import_meddra.py)")
             print("!"*60 + "\n")
     except Exception as e:
         # Tables might not exist yet if migration hasn't run

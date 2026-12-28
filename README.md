@@ -91,7 +91,7 @@ documents/
 ### Frontend
 - **Framework**: Next.js 16 (App Router) & React 19.
 - **UI Components**: Material UI (MUI v6) with Tailwind CSS styling.
-- **Routing & Base Paths**: Mounted at `/fdalabel-v3` with runtime transparent rewriting via `FetchPrefix.tsx`.
+- **Routing & Base Paths**: Mounted at `/fdalabel-v3` (API at `/fdalabel-v3_api`) with runtime transparent rewriting via `FetchPrefix.tsx`. *Note: AskFDALabel v5 intentionally retains `/fdalabel-v3`, `fdalabel-v3-*` container names, and `start_fdalabelv3.sh` for backwards compatibility with existing bookmarks, proxies, and deployments.*
 - **Tool Registry**: Declarative catalog at `frontend/app/platform/registry.ts`.
 
 ### Backend
@@ -123,7 +123,7 @@ documents/
 Copy the template environment configuration to `.env` in the repository root:
 
 ```bash
-cp .env.template.txt .env
+cp .env.template .env
 ```
 
 Ensure `DATABASE_URL` and essential API keys (e.g. `GEMINI_API_KEY`) are set. For complete environment variable documentation, see the [Environment Configuration Guide](documents/operations/environment_configuration.md).
@@ -201,6 +201,9 @@ python backend/database/scripts/db_07_import_labels.py --force --skip-unpack
 
 # 7. Import DILI Rule-of-Two reference dataset (optional)
 python backend/database/scripts/db_11_import_dili_reference.py
+
+# 8. Import FDA UNII chemical structures for local RDKit search (optional)
+python backend/database/scripts/db_14_import_unii_structures.py
 ```
 
 For full details on reference datasets and migrations, review the [Database Initialization Guide](documents/operations/database_initialization.md).
@@ -213,14 +216,14 @@ To migrate AskFDALabel instances across environments (e.g. local dev to remote s
 
 ```bash
 # Export configuration, user data, and database dumps into an archive
-python export_rapid_package.py --output /path/to/backup.tar.gz
+python deploy/rapid_migration/export_rapid_package.py --output /path/to/backup.tar.gz
 
 # Import archive package onto the target machine
-python import_rapid_package.py --package /path/to/backup.tar.gz
+python deploy/rapid_migration/import_rapid_package.py --package /path/to/backup.tar.gz
 
 # Database dump and restore utilities
-python dump_db.py --output data/db_dump.sql
-python restore_db.py --input data/db_dump.sql
+python deploy/rapid_migration/dump_db.py --output data/db_dump.sql
+python deploy/rapid_migration/restore_db.py --input data/db_dump.sql
 ```
 
 For full disaster recovery and migration workflows, refer to the [Rapid Migration Guide](documents/operations/rapid_migration_guide.md).

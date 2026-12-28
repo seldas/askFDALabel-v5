@@ -16,7 +16,7 @@ from psycopg2.extras import execute_values, RealDictCursor
 current_dir = Path(__file__).resolve().parent
 repo_root = current_dir
 for parent in [current_dir] + list(current_dir.parents):
-    if (parent / '.env').exists() or (parent / '.env.template.txt').exists():
+    if (parent / '.env').exists() or (parent / '.env.template').exists():
         repo_root = parent
         break
 
