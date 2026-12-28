@@ -1,6 +1,6 @@
 ---
 name: update_db
-description: Automatically check publicly accessible databases (DailyMed monthly updates, FDA Orange Book, FDA EPC Pharmacologic Class Indexing), download updates into data/downloads, and execute database import scripts to update the database.
+description: Automatically check publicly accessible databases (DailyMed monthly updates, FDA Orange Book, FDA EPC Pharmacologic Class Indexing, FDA UNII Chemical Structures), download updates into data/downloads, and execute database import scripts to update the database.
 ---
 
 # update_db Skill
@@ -22,7 +22,12 @@ Use this skill when the user or AI agent needs to check, download, and import th
 3. **DailyMed Monthly & SPL Drug Label Updates**
    - **Source**: NLM DailyMed SPL Drug Labels (`https://dailymed.nlm.nih.gov/dailymed/services/v2/spls.json`).
    - **Target**: `data/downloads/dailymed/` -> unpacked to `data/spl_storage/`.
-   - **Database Import**: `python backend/database/scripts/db_07_import_labels.py --force --skip-unpack` (updates `labeling.sum_spl` and `labeling.spl_sections` with version-aware SPL parsing and recalculates `is_latest` markers).
+   - **Database Import**: `python backend/database/scripts/db_07_import_labels.py --force --skip-unpack` (updates `labeling.sum_spl` and `labeling.active_ingredients_map` with version-aware SPL parsing and recalculates `is_latest` markers).
+
+4. **FDA UNII Chemical Structures (Local RDKit Search)**
+   - **Source**: PrecisionFDA UNII Archive (`https://precision.fda.gov/uniisearch/archive/latest/UNII_Data.zip`).
+   - **Target**: `data/downloads/unii/UNII_Data.zip`.
+   - **Database Import**: `python backend/database/scripts/db_14_import_unii_structures.py` (upserts UNII/SMILES/InChIKey records into `labeling.unii_chem_struct`).
 
 ---
 
@@ -56,6 +61,9 @@ docker exec -e PYTHONPATH=. fdalabel-v3-backend python database/scripts/db_05_im
 
 # Label import and sync
 docker exec -e PYTHONPATH=. fdalabel-v3-backend python database/scripts/db_07_import_labels.py --force --skip-unpack
+
+# FDA UNII chemical structures import
+docker exec -e PYTHONPATH=. fdalabel-v3-backend python database/scripts/db_14_import_unii_structures.py
 ```
 
 ---

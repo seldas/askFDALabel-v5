@@ -147,6 +147,14 @@ All SQLAlchemy models live in `backend/database/models.py`. `labeling` tables ar
 ## Repo & AI-Readability Conventions
 
 - **Keep modules concise (target ≤ 500 lines per file):** Split large route files into blueprint subpackages (see `backend/dashboard/routes/api/`) and large React pages into panel components + hooks (see `frontend/app/management/`).
+- **Tool-agnostic AI Development Skills (`.agents/skills/`):** Reusable task procedures live in [`.agents/skills/README.md`](.agents/skills/README.md) using the open `SKILL.md` format (shared across Antigravity, Codex, Claude Code, Cursor, Windsurf, and Copilot):
+  - `add-backend-endpoint` — Adding/modifying Flask routes & security checks
+  - `add-frontend-tool` — Adding Next.js pages, tool registry entries, and `FetchPrefix` rules
+  - `add-feature-gate` — Role/guest feature gate 3-place sync (never cache across requests)
+  - `add-mcp-tool` — Extending `/api/mcp` tools/prompts/resources & Label Copilot
+  - `add-db-change` — Dual-schema (`public`/`labeling`) changes, scripts layout, Celery tasks
+  - `verify-and-deploy` — Pre-commit checks, container restarts, and health verification
+  - `update_db` — Downloading & importing public FDA datasets (Orange Book, EPC, DailyMed SPL, UNII)
 - **`documents/` is the master docs hub** — keep [documents/AI_CODEBASE_MAP.md](documents/AI_CODEBASE_MAP.md) updated when adding new blueprints, pages, or database scripts.
 - **`data/` is gitignored** (local SPL storage, uploads, downloads).
 - **No legacy vanilla-JS bundles:** All frontend code is TypeScript/React (`frontend/app/`).

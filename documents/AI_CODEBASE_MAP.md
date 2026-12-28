@@ -140,12 +140,15 @@ Organized by lifecycle (see `backend/database/scripts/README.md` for details):
 
 ---
 
-## 6. Modularity & Agent Rules of Thumb
+## 6. AI Development Skills & Agent Rules of Thumb
+
+- **Tool-Agnostic Skills (`.agents/skills/`):** Read [`.agents/skills/README.md`](../.agents/skills/README.md) and load the matching `SKILL.md` for recurring tasks (`add-backend-endpoint`, `add-frontend-tool`, `add-feature-gate`, `add-mcp-tool`, `add-db-change`, `verify-and-deploy`, `update_db`).
 
 1. **500-Line Target:** Keep new or refactored modules/components under ~500 lines so an AI agent can read any unit in a single call.
 2. **One Source of Truth per Concern:**
+   - Agent instructions → `AGENTS.md` (with `CLAUDE.md` delegating to `@AGENTS.md`)
    - Tool catalog → `frontend/app/platform/registry.ts`
    - Feature gates → `backend/dashboard/services/feature_gates.py`
    - SPL XML retrieval → `FDALabelDBService.resolve_spl_xml()`
    - Runtime DB/Oracle config → `EnvService` (`backend/dashboard/services/env_service.py`)
-3. **Update This Map:** Whenever you add a new blueprint, management panel, or numbered DB script, add one row to this file.
+3. **Update This Map:** Whenever you add a new blueprint, management panel, skill, or numbered DB script, add one row to this file.
